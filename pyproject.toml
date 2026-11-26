@@ -1,6 +1,6 @@
 [project]
 name = "rgi-toolkit"
-version = "0.5.0"
+version = "0.6.0"
 description = "Restraint-Guided Inference toolkit for PyTorch/JAX-based structure prediction models"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -11,8 +11,6 @@ dependencies = [
     # Reference structure I/O and sequence alignment; imported lazily when used.
     "gemmi>=0.6.5",
     "biopython>=1.84",
-    # Process-safe publication of the optional monomer-library cache.
-    "filelock>=3",
 ]
 
 [project.optional-dependencies]
