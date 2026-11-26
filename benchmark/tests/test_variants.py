@@ -581,6 +581,96 @@ def test_incomplete_selection_and_submit_dry_run(tmp_path, capsys):
     assert "--dependency=afterany:JOB_OF_OFFSET_0" in sm89[1]
     assert all("--array=0%1" in line for line in lines)
     assert any("-p q4,maxq" in line and "chai-1" in line for line in lines)
+    result = subprocess.run(
+        [
+            "bash",
+            str(ROOT / "slurm/submit.sh"),
+            str(args.output),
+            "-m",
+            "rf3 chai-1",
+            "-s",
+            "--min-protein-length 100",
+            "--large-memory",
+            "--dry-run",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    (line,) = [line.replace("\\", "") for line in result.stdout.splitlines()]
+    assert "-p maxq" in line and "--array=0-3%1" in line
+    assert line.rstrip().endswith("rf3,chai-1 --min-protein-length 100")
+    result = subprocess.run(
+        ["bash", str(ROOT / "slurm/submit.sh"), str(args.output), "-m", "nope"],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 2 and "Unknown model" in result.stderr
+
+
+def write_systems(root, systems):
+    root.mkdir()
+    rows = ["id,smiles,msa,sdf,receptor"]
+    for name, sequence, smiles in systems:
+        (root / f"{name}.a3m").write_text(f">query\n{sequence}\n")
+        (root / f"{name}.sdf").write_text("placeholder")
+        (root / f"{name}.pdb").write_text("placeholder")
+        rows.append(f"{name},{smiles},{name}.a3m,{name}.sdf,{name}.pdb")
+    (root / "index.csv").write_text("\n".join(rows) + "\n")
+
+
+def test_size_limits_select_systems_at_preparation_and_execution(
+    tmp_path, monkeypatch, capsys
+):
+    calls = []
+
+    def fake_fetch(root, limit):
+        calls.append(limit)
+        write_systems(
+            root,
+            [
+                ("small", "AG", SMILES),
+                ("long", "AGAGAG", SMILES),
+                ("heavy", "AG", "CCCCCCCCCCCC"),
+            ],
+        )
+
+    monkeypatch.setattr("fetch.conformer", fake_fetch)
+    args = arguments(
+        tmp_path,
+        "conformer",
+        single_sequence=False,
+        models=["rf3"],
+        arms=["off"],
+        max_protein_length=4,
+        limit=None,
+    )
+    prepare(args)
+    capsys.readouterr()
+    assert calls == [None]
+    manifest = read_json(args.output / "manifest.json")
+    jobs = [read_json(args.output / path) for path in manifest["jobs"]]
+    assert {job["system"] for job in jobs} == {"small", "heavy"}
+    assert manifest["selection"] == {"max_protein_length": 4}
+    assert manifest["job_sizes"] == [[2, 6], [2, 12]]
+    runtime = tmp_path / "missing.yaml"
+    run(run_args(args.output, runtime, count=True, max_ligand_atoms=6))
+    assert capsys.readouterr().out.split() == ["1"]
+    del manifest["job_sizes"]
+    write_json(args.output / "manifest.json", manifest)
+    run(run_args(args.output, runtime, count=True, min_ligand_atoms=7))
+    assert capsys.readouterr().out.split() == ["1"]
+    run(run_args(args.output, runtime, count=True, min_protein_length=3))
+    assert capsys.readouterr().out.split() == ["0"]
+    with pytest.raises(ValueError, match="size limits"):
+        prepare(
+            arguments(
+                tmp_path,
+                models=["rf3"],
+                max_protein_length=10,
+                output=tmp_path / "protein",
+            )
+        )
 
 
 def test_probe_records_the_imported_engine_source():

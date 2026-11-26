@@ -112,6 +112,44 @@ def raw_samples(model, raw, expected):
     return [found[index] for index in range(expected)]
 
 
+SIZE_LIMITS = {
+    "min_protein_length": "Select systems with at least this many residues",
+    "max_protein_length": "Select systems with at most this many residues",
+    "min_ligand_atoms": "Select systems with at least this many ligand heavy atoms",
+    "max_ligand_atoms": "Select systems with at most this many ligand heavy atoms",
+}
+
+
+def add_size_options(parser):
+    for name, text in SIZE_LIMITS.items():
+        parser.add_argument("--" + name.replace("_", "-"), type=int, help=text)
+
+
+def size_limits(args):
+    limits = {name: getattr(args, name, None) for name in SIZE_LIMITS}
+    limits = {name: value for name, value in limits.items() if value is not None}
+    if any(value < 0 for value in limits.values()):
+        raise ValueError("Size limits must be non-negative")
+    return limits
+
+
+def ligand_atoms(smiles):
+    if not smiles:
+        return 0
+    from rdkit import Chem
+
+    return Chem.MolFromSmiles(smiles).GetNumHeavyAtoms()
+
+
+def within(protein, ligand, limits):
+    """Whether a system's residue and ligand heavy-atom counts meet the limits."""
+    return limits.get("min_protein_length", 0) <= protein <= limits.get(
+        "max_protein_length", protein
+    ) and limits.get("min_ligand_atoms", 0) <= ligand <= limits.get(
+        "max_ligand_atoms", ligand
+    )
+
+
 def sha256(path):
     with Path(path).open("rb") as handle:
         return hashlib.file_digest(handle, "sha256").hexdigest()

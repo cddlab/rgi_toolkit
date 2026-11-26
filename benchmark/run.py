@@ -21,11 +21,15 @@ from filelock import FileLock
 from arms import uses_rgi
 from common import (
     ROOT,
+    add_size_options,
+    ligand_atoms,
     raw_samples,
     read_json,
     sha256,
+    size_limits,
     validate_prediction,
     verify_inputs,
+    within,
     write_json,
 )
 from resources import GpuMonitor
@@ -253,21 +257,36 @@ def job_models(root, manifest):
     return [model_id(name) for name in names]
 
 
-def selected_jobs(root, manifest, models=None, task=None):
+def job_sizes(root, manifest):
+    sizes = manifest.get("job_sizes")
+    if sizes is None:
+        sizes = []
+        for path in manifest["jobs"]:
+            job = read_json(root / path)
+            sizes.append([len(job["sequence"]), ligand_atoms(job.get("smiles"))])
+    return sizes
+
+
+def selected_jobs(root, manifest, models=None, task=None, limits=None):
+    """Jobs in manifest order after model and size filtering, then one task."""
     jobs = manifest["jobs"]
+    keep = [True] * len(jobs)
     if models:
         wanted = {model_id(model) for model in models}
-        jobs = [
-            path
-            for path, model in zip(jobs, job_models(root, manifest), strict=True)
-            if model in wanted
+        keep = [
+            k and model in wanted
+            for k, model in zip(keep, job_models(root, manifest), strict=True)
         ]
+    if limits:
+        keep = [
+            k and within(*size, limits)
+            for k, size in zip(keep, job_sizes(root, manifest), strict=True)
+        ]
+    jobs = [job for job, k in zip(jobs, keep, strict=True) if k]
     if task is not None:
         if task < 0 or task >= len(jobs):
             raise ValueError("Task index is outside the selected job list")
         jobs = jobs[task : task + 1]
-    if not jobs:
-        raise ValueError("No jobs selected")
     return jobs
 
 
@@ -296,7 +315,7 @@ def run(args):
     if getattr(args, "list_models", False):
         print("\n".join(dict.fromkeys(job_models(root, manifest))))
         return
-    jobs = selected_jobs(root, manifest, args.model, args.task)
+    jobs = selected_jobs(root, manifest, args.model, args.task, size_limits(args))
     indices = list(range(len(jobs)))
     if getattr(args, "incomplete", False):
         indices = [
@@ -311,6 +330,8 @@ def run(args):
         for offset, spec in array_chunks(indices, args.array_chunks):
             print(f"{offset}\t{spec}")
         return
+    if not jobs:
+        raise ValueError("No jobs selected")
     verify_inputs(root, jobs if args.task is not None else None)
     config = yaml.safe_load(args.runtime.read_text())
     scratch = getattr(args, "scratch", None)
@@ -411,8 +432,9 @@ def main():
         "--model", nargs="+", help="Model variants to select (legacy names accepted)"
     )
     parser.add_argument(
-        "--task", type=int, help="Zero-based index after --model filtering"
+        "--task", type=int, help="Zero-based index after model and size filtering"
     )
+    add_size_options(parser)
     parser.add_argument(
         "--count", action="store_true", help="Print the number of selected jobs"
     )

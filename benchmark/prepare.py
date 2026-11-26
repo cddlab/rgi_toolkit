@@ -16,9 +16,13 @@ from rgi_toolkit.selection import AtomSelector
 from arms import ARMS, GUIDANCE_MODELS, selected_arms, uses_guidance, uses_rgi
 from common import (
     BENCHMARKS,
+    add_size_options,
+    ligand_atoms,
     msa_query,
     protocol,
+    size_limits,
     slug,
+    within,
     write_json,
 )
 from inputs import write_input
@@ -70,6 +74,7 @@ def prepare(args):
         samples = 5 if args.benchmark == "conformer" else 1
     if samples < 1:
         raise ValueError("--samples must be positive")
+    limits = size_limits(args)
     arms = selected_arms(
         args.benchmark, getattr(args, "arms", None), args.single_sequence
     )
@@ -113,19 +118,26 @@ def prepare(args):
             from fetch import conformer
 
             receptor_root = getattr(args, "receptor_root", None)
+            limit = None if limits else args.limit
             if receptor_root is None:
-                conformer(args.dataset, args.limit)
+                conformer(args.dataset, limit)
             else:
-                conformer(args.dataset, args.limit, receptor_root)
+                conformer(args.dataset, limit, receptor_root)
             args.index = args.dataset / "index.csv"
         index = Path(args.index)
         with index.open() as handle:
             systems = list(csv.DictReader(handle))
-        if args.limit:
-            systems = systems[: args.limit]
         for row in systems:
             row["msa"] = index.parent / row["msa"]
             row["sequence"] = msa_query(row["msa"])
+        systems = [
+            row
+            for row in systems
+            if within(len(row["sequence"]), ligand_atoms(row.get("smiles")), limits)
+        ]
+        if args.limit:
+            systems = systems[: args.limit]
+        for row in systems:
             row["sdf"] = index.parent / row["sdf"]
             slug(row["id"])
             if not row.get("receptor"):
@@ -148,6 +160,8 @@ def prepare(args):
         systems = [
             {"id": config["name"], "sequence": config["sequence"], "msa": args.msa}
         ]
+        if not within(len(config["sequence"]), 0, limits):
+            raise ValueError("The protocol protein does not meet the size limits")
         targets = config["targets"][: args.limit]
     for target in targets:
         restraint(config, target)
@@ -174,7 +188,7 @@ def prepare(args):
     for name in references:
         source = Path(args.references) / name
         shutil.copyfile(source, data / name)
-    jobs, job_models = [], []
+    jobs, job_models, job_sizes = [], [], []
     for row in systems:
         system = slug(row["id"])
         msa = data / f"{system}.a3m"
@@ -257,6 +271,9 @@ def prepare(args):
                             write_json(folder / "job.json", job)
                             jobs.append(f"jobs/{name}/job.json")
                             job_models.append(model)
+                            job_sizes.append(
+                                [len(row["sequence"]), ligand_atoms(row.get("smiles"))]
+                            )
     (run / "protocol.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
     files = [
         p.relative_to(run).as_posix()
@@ -284,6 +301,8 @@ def prepare(args):
             },
             "jobs": jobs,
             "job_models": job_models,
+            "job_sizes": job_sizes,
+            "selection": limits,
             "msa_mode": "single-sequence" if args.single_sequence else "provided",
             "files": files,
         },
@@ -327,6 +346,7 @@ def main():
     parser.add_argument(
         "--limit", type=int, help="First N targets or conformer systems"
     )
+    add_size_options(parser)
     parser.add_argument("--output", required=True, type=Path)
     prepare(parser.parse_args())
 

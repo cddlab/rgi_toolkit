@@ -166,6 +166,11 @@ Other arms retain the model settings above.
 Override with `--samples`, `--seeds`, `--msa-depths`, `--msa-seeds`, and
 `--msa-prediction-seeds`. `--seeds` changes RGI/full-MSA arms only.
 `--limit N` restricts targets (or conformer systems); MSA subsampling has no target.
+`--min-protein-length`, `--max-protein-length`, `--min-ligand-atoms`, and
+`--max-ligand-atoms` keep only systems with that many residues or ligand heavy
+atoms; `--limit` then applies to the selected systems, and the manifest records
+the limits under `selection`. With size limits, the full conformer dataset is
+fetched before selection.
 
 ## Protein runs
 
@@ -228,7 +233,9 @@ Repeat `run.py` to verify and skip completed jobs. Changes to conditions,
 software, or runtime settings require a new run directory. `--task N --retry`
 replaces only that task's outputs; `--retry-incomplete` replaces outputs only of
 jobs without a receipt. Tasks are zero-based after optional `--model` filtering
-(one or more variants); without `--task`, jobs execute sequentially. `--count`
+(one or more variants) and the size options above, which select jobs of an
+existing run by its recorded residue and ligand heavy-atom counts; without
+`--task`, jobs execute sequentially. `--count`
 prints the number of selected jobs (with `--incomplete`, those without a receipt),
 and `--list-models` the run's variants. The software record compared across jobs
 includes predictor package versions and the source directory, Git commit, and
@@ -271,6 +278,8 @@ sample count.
 slurm/submit.sh runs/conformer --dry-run            # print the sbatch commands
 slurm/submit.sh runs/conformer -m "rf3 mol-1" -t 2  # selected variants, 2 tasks at a time
 slurm/submit.sh runs/conformer --incomplete         # only jobs without a receipt
+slurm/submit.sh runs/conformer -s "--max-protein-length 700"  # size-selected jobs
+slurm/submit.sh runs/conformer --incomplete --large-memory    # memory reruns
 ```
 
 Arrays are split into chunks of `RGI_BENCH_ARRAY_CHUNK` tasks (default 1000, below
@@ -283,12 +292,20 @@ through `slurm/array.sh` in `${RGI_BENCH_SCRATCH:-${TMPDIR:-/tmp}/$USER}`, remov
 its scratch directory on exit, and keeps compilation caches in
 `RGI_BENCH_CACHE` (default `rgi-bench-cache` in the same directory). Logs go to
 `RUN/logs/`. The default throttle is one running task per array (`-t`).
-The partition lists are site defaults set by `RGI_BENCH_SM89_PARTITIONS`
-(Protenix v1/v2 and OpenDDE; Protenix silently returns non-finite coordinates on
-Blackwell GPUs), `RGI_BENCH_CHAI_PARTITIONS` and `RGI_BENCH_ESM_PARTITIONS`
-(large conformer systems exceed 24 GiB), and `RGI_BENCH_GPU_PARTITIONS` for the
-other variants; `-p` overrides all of them. Extra `sbatch` options can be given
-in `RGI_BENCH_SBATCH_ARGS`, and `run.py` options after `--`.
+The partition lists are site defaults:
+
+| Variants | Variable | Default | Reason |
+|---|---|---|---|
+| `protenix-v2`, `protenix-v1`, `opendde-v1` | `RGI_BENCH_SM89_PARTITIONS` | `q1,q3,af3` | Protenix silently returns non-finite coordinates on Blackwell GPUs; the OpenDDE environment is validated on SM 8.9 |
+| `chai-1` | `RGI_BENCH_CHAI_PARTITIONS` | `q4,maxq` | Some conformer systems need more than 24 GiB |
+| `esmfold2` | `RGI_BENCH_ESM_PARTITIONS` | `maxq` | 20-loop inference of large systems needs more than 32 GiB |
+| all others | `RGI_BENCH_GPU_PARTITIONS` | `q1,q3,af3,q4,maxq` | — |
+
+`--large-memory` uses `RGI_BENCH_LARGE_PARTITIONS` (default `maxq`) for every
+selected variant, for reruns after out-of-memory failures; `-p` sets one list
+directly. Size options given with `-s` select the counted and submitted jobs
+consistently. Extra `sbatch` options can be given in `RGI_BENCH_SBATCH_ARGS`, and
+`run.py` options after `--`.
 
 ## Evaluation and reports
 
