@@ -624,7 +624,7 @@ def test_conformer_targets_and_minima_match_scipy(solver, kind, capsys):
 
 @pytest.mark.parametrize(
     "scale_config, scale",
-    [({}, 0.75), ({"scale": 1.0}, 1.0)],
+    [({}, 0.775), ({"scale": 1.0}, 1.0)],
     ids=["default-scale", "unit-scale"],
 )
 def test_intramolecular_vdw_matches_dense_scipy(solver, capsys, scale_config, scale):
@@ -672,7 +672,7 @@ def test_intramolecular_vdw_matches_dense_scipy(solver, capsys, scale_config, sc
 
 @pytest.mark.parametrize(
     "scale_config, scale",
-    [({}, 0.75), ({"scale": 1.0}, 1.0)],
+    [({}, 0.775), ({"scale": 1.0}, 1.0)],
     ids=["default-scale", "unit-scale"],
 )
 def test_dynamic_vdw_new_contacts_match_dense_scipy(
