@@ -106,8 +106,8 @@ class AF3RestraintAdapter:
         ``POLYMER_TYPES`` list has no gap entry (``… 20:UNK, 21:A, 22:G …``). Indexing
         one with the other leaves proteins right (both agree below the gap) and shifts
         every NUCLEIC name by one — an adenine token reads as ``G`` and a uridine as
-        ``DA``. That silently mis-identifies bases for the base-pair macro and for
-        monomer-library lookups. Identify the known vocabularies directly, independently
+        ``DA``. That silently mis-identifies bases for residue-name selection and
+        sequence alignment. Identify the known vocabularies directly, independently
         of which bases occur in the sequence. For unfamiliar vocabularies, score both
         readings against is_rna/is_dna and reject ties rather than guessing.
 

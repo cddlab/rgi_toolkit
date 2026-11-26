@@ -103,7 +103,7 @@ def test_invalid_distance_values_fail_at_parse(entry):
         {"distance_restraints_config": [None]},
         {"conformer_restraints_config": False},
         {"conformer_restraints_config": {"bond": 2}},
-        {"conformer_restraints_config": {"plane": {"slack": float("nan")}}},
+        {"conformer_restraints_config": {"torsion": {"slack": float("nan")}}},
         {"conformer_restraints_config": {"angle": {"slack": -1}}},
         {"conformer_restraints_config": {"chiral": {"weight": float("inf")}}},
         {"max_iter": -1},
@@ -129,38 +129,6 @@ def test_explicit_infinite_windows_and_integral_move_remain_valid():
     assert cfg.max_iter == 0 and cfg.distance_data[0].move_mode == 1
 
 
-@pytest.mark.parametrize("flag", ["hbonds", "coplanar"])
-def test_base_pair_string_false(flag):
-    cfg = RestraintsConfig.from_dict(
-        {
-            "base_pair_restraints_config": [
-                {
-                    "residue1": "resid 1",
-                    "residue2": "resid 2",
-                    flag: "false",
-                }
-            ]
-        }
-    )
-    assert getattr(cfg.base_pair_data[0], flag) is False
-
-
-@pytest.mark.parametrize("field", ["target", "coplanar_slack", "weight"])
-def test_nonfinite_base_pair_values_fail_at_parse(field):
-    with pytest.raises(ValueError, match="finite"):
-        RestraintsConfig.from_dict(
-            {
-                "base_pair_restraints_config": [
-                    {
-                        "residue1": "resid 1",
-                        "residue2": "resid 2",
-                        field: float("nan"),
-                    }
-                ]
-            }
-        )
-
-
 @pytest.mark.parametrize("selection,expected", [("index 3", 0), ("index", 1)])
 @pytest.mark.parametrize("kind", ["improper", "chiral"])
 def test_validator_discovers_and_checks_four_group_geometry(
@@ -182,17 +150,8 @@ def test_validator_discovers_and_checks_four_group_geometry(
     assert validator["_validate_one"](*found[0]) == expected
 
 
-def test_validator_checks_base_triple_and_empty_windows(validator):
+def test_validator_checks_empty_windows(validator):
     for cfg in [
-        {
-            "base_pair_restraints_config": [
-                {
-                    "residue1": "resid 1",
-                    "residue2": "resid 2",
-                    "residue3": "resid",
-                }
-            ]
-        },
         {"distance_restraints_config": [_distance(start_step=2, stop_step=1)]},
     ]:
         assert validator["_validate_one"]("test", cfg, cfg) == 1

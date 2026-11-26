@@ -1,8 +1,8 @@
 # Per-tool placement, format, opt-in, and run command
 
 The `restraints_config` **contents** are identical across all seven tools — the distance /
-angle / dihedral / conformer / rmsd / base_pair / custom blocks are the same. What differs per tool is
-only **(a) the file format, (b) where the config sits, (c) how an entity opts into conformer
+angle / dihedral / improper / chiral / conformer / rmsd / custom blocks are the same. What differs per tool is
+only **(a) the file format, (b) where the config sits, (c) how a ligand opts into conformer
 restraints, and (d) the run command**. Get (b) and (c) right or the restraint silently does
 nothing.
 
@@ -17,7 +17,7 @@ config"), and known-good fixtures at the repo root (`bench_in_<tool>_*`, `bench_
 |---|---|---|---|
 | **boltz** (1/2) | YAML | `restraints_config:` nested in the input YAML (beside `sequences:`) | `conformer_restraints: true` next to the ligand's `ccd`/`smiles` |
 | **protenix** | JSON | `restraints_config` nested in each job of the input **JSON list** (beside `name`/`sequences`) | `conformer_restraints: true` on the ligand object |
-| **OpenDDE** | JSON | `restraints_config` nested in each job of the input **JSON list** (beside `name`/`modelSeeds`/`sequences`) | `conformer_restraints: true` on the sequence entity |
+| **OpenDDE** | JSON | `restraints_config` nested in each job of the input **JSON list** (beside `name`/`modelSeeds`/`sequences`) | `conformer_restraints: true` on the ligand entity |
 | **chai-lab** | YAML sidecar | the **whole sidecar file IS** the `restraints_config` (NOT nested); sequences in a separate FASTA | a `conformer_restraints: {<chain_id>: true}` map **in the sidecar** |
 | **alphafold3** | JSON | `restraints_config` key in the fold-input JSON (beside `sequences`/`modelSeeds`) | `conformer_restraints: true` on the ligand object |
 | **openfold-3** | JSON | `restraints_config` per query: `queries.<name>.restraints_config` | `conformer_restraints: true` on the ligand chain |

@@ -89,34 +89,6 @@ def aligned_rmsd(ops, moving, target):
     return ops.sqrt(mean_squared + EPS)
 
 
-def plane_normal(ops, centered):
-    """Stop-gradient best-fit-plane normal for centered coordinate blocks."""
-    covariance = ops.stop_gradient(ops.matmul(ops.swapaxes_last2(centered), centered))
-    _values, vectors = ops.eigh(covariance)
-    return ops.stop_gradient(vectors[..., :, 0])
-
-
-def plane_rms(ops, block, mask=None, reference=None, reference_mask=None):
-    """RMS distance of ``block`` from its own or a reference block's best-fit plane."""
-    reference = block if reference is None else reference
-    reference_mask = (
-        mask if reference_mask is None and reference is block else reference_mask
-    )
-    reference_center = centroid(ops, reference, reference_mask)
-    reference_centered = reference - reference_center[..., None, :]
-    if reference_mask is not None:
-        reference_centered = reference_centered * reference_mask[..., None]
-    normal = plane_normal(ops, reference_centered)
-    offset = block - reference_center[..., None, :]
-    deviation = ops.vdot(offset, normal[..., None, :])
-    if mask is None:
-        mean_squared = ops.mean_last(deviation * deviation)
-    else:
-        count = ops.sum(mask, axis=-1)
-        mean_squared = ops.sum(deviation * deviation * mask, axis=-1) / (count + EPS)
-    return ops.sqrt(mean_squared + EPS)
-
-
 def symmetric_flat_bottom_delta(ops, deviation, slack):
     """Signed deviation outside a symmetric flat-bottom interval."""
     return ops.where(

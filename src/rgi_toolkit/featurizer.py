@@ -1,11 +1,11 @@
 """Build a backend-agnostic ``RestraintSpec`` from ligand conformers + distances.
 
 This is the single place where conformer restraints (bond/angle/chiral/cistrans/
-torsion/plane) are derived from RDKit mols. Each ligand supplies its own
+torsion) are derived from RDKit mols. Each ligand supplies its own
 ``global_indices``, so multiple ligands produce non-colliding restraints.
 
 Flow:
-  1. extract bond/angle/chiral/cistrans/torsion/plane restraints per ligand in GLOBAL atom
+  1. extract bond/angle/chiral/cistrans/torsion restraints per ligand in GLOBAL atom
      indices,
   2. collect distance restraint atom groups (already resolved to global indices),
   3. active_sites = union of all referenced global atoms (sorted, unique),
@@ -33,16 +33,11 @@ from rgi_toolkit._conformer_esd import (
     ANGLE_ESD,
     BOND_ESD,
     CISTRANS_ESD,
-    PLANE_ESD,
     inverse_variance_weights,
     reference_chiral_esd,
 )
-from rgi_toolkit._conformer_planes import prefer_torsions
 from rgi_toolkit._mol_build import ff_relax, parse_relax_force_field, repair_stereo
-from rgi_toolkit._monlib_records import validate_target
-from rgi_toolkit._monlib_spec import append_library_arrays, used_peptides
 from rgi_toolkit.atom_context import LigandConf
-from rgi_toolkit.monlib_geom import LibraryTargets, missing_geometry
 from rgi_toolkit.spec import (
     DIST_TYPE_CODES,
     ActiveVdwConfig,
@@ -55,10 +50,9 @@ from rgi_toolkit.spec import (
     GroupChiralArrays,
     GroupDihedralArrays,
     GroupImproperArrays,
-    GroupPlaneArrays,
-    PlaneArrays,
     RestraintSpec,
     RmsdArrays,
+    TorsionArrays,
     VdwArrays,
     VdwConfig,
 )
@@ -70,22 +64,6 @@ _CHIRAL_TAGS = (
     Chem.ChiralType.CHI_TETRAHEDRAL_CW,
     Chem.ChiralType.CHI_TETRAHEDRAL_CCW,
 )
-# Maximum reference out-of-plane deviation (Angstrom). The 0.1 A threshold
-# separates flat aromatic/conjugated rings from puckered saturated rings
-# without relying on RDKit aromaticity flags.
-_PLANE_TOL = 0.1
-
-
-def _max_plane_dev(crds, idxs):
-    """Max out-of-plane distance (Angstrom) of atoms ``idxs`` from their own best-fit
-    plane, in the reference conformer ``crds``. The plane normal is the smallest-
-    eigenvalue eigenvector of the centred covariance (build-time numpy, no autodiff)."""
-    pts = crds[list(idxs)]
-    x0 = pts - pts.mean(axis=0)
-    _w, vecs = np.linalg.eigh(
-        x0.T @ x0
-    )  # ascending eigenvalues; columns = eigenvectors
-    return float(np.max(np.abs(x0 @ vecs[:, 0])))
 
 
 def _bond_length(crds: np.ndarray, i: int, j: int) -> float:
@@ -136,19 +114,16 @@ def _extract_conformer(
     force_field: str = "uff",
     extra_torsions: list | None = None,
 ):
-    """Return bond/angle/chiral/cistrans restraint tuples and plane groups in GLOBAL atom
-    indices. When supplied, extra_torsions collects general sp2 single-bond rows.
+    """Return bond/angle/chiral/cistrans restraint tuples in GLOBAL atom indices.
+    When supplied, extra_torsions collects general sp2 single-bond rows.
 
-    ``relax`` is the STRUCTURAL switch (the polymer call site passes False: monomer-library
-    residues are never force-field relaxed); ``force_field`` is the user's
-    ``conformer_restraints_config.relax_force_field.ligand`` choice, applied to LIGANDS
-    only.
+    ``relax=False`` skips force-field relaxation structurally; ``force_field`` is the
+    user's ``conformer_restraints_config.relax_force_field.ligand`` choice.
     """
     bonds = []  # (g0, g1, r0, esd)
     angles = []  # (g0, g1, g2, th0, esd)
     chirals = []  # (g0, g1, g2, g3, vol0, esd)
     cistrans = []  # (g0, g1, g2, g3, phi0)
-    planes = []  # tuple(global idx, ...) — a planar atom group (ring or sp2 group)
     ff = str(force_field).lower()
     do_relax = relax and ff != "none"
 
@@ -195,7 +170,7 @@ def _extract_conformer(
             )
 
         if extra_torsions is not None:
-            from rgi_toolkit._polymer_torsions import ligand_sp2_torsions
+            from rgi_toolkit._ligand_torsions import ligand_sp2_torsions
 
             extra_torsions.extend(ligand_sp2_torsions([replace(lc, conf_coords=crds)]))
 
@@ -282,33 +257,7 @@ def _extract_conformer(
                         )
                     )
 
-        # Plane candidates are whole rings and non-ring sp2 centres with their
-        # heavy neighbours. Require reference coplanarity and at least four atoms;
-        # ring membership also works for geometry-perceived, all-single graphs.
-        candidates = [tuple(r) for r in mol.GetRingInfo().AtomRings()]
-        for b in mol.GetBonds():
-            if (
-                b.GetBondType() != Chem.BondType.DOUBLE
-                or b.GetIsAromatic()
-                or b.IsInRing()
-            ):
-                continue
-            for atom in (b.GetBeginAtom(), b.GetEndAtom()):
-                candidates.append(
-                    tuple([atom.GetIdx()] + [n.GetIdx() for n in atom.GetNeighbors()])
-                )
-        seen_planes: set[frozenset] = set()
-        for cand in candidates:
-            key = frozenset(cand)
-            if len(key) < 4 or key in seen_planes:
-                continue  # a plane needs >=4 atoms (3 are trivially coplanar)
-            local = sorted(key)
-            if _max_plane_dev(crds, local) >= _PLANE_TOL:
-                continue  # not coplanar in the reference (e.g. saturated ring)
-            seen_planes.add(key)
-            planes.append(tuple(int(gidx[i]) for i in local))
-
-    return bonds, angles, chirals, cistrans, planes
+    return bonds, angles, chirals, cistrans
 
 
 def _pad_groups(restraints, n_groups, g2l):
@@ -462,7 +411,7 @@ def _conf_weight(conformer_config: dict | None, key: str) -> float:
 def _conf_slack(conformer_config: dict | None, key: str, default: float) -> float:
     """Slack (flat-bottom half-width) of a conformer sub-term, with uniform null handling.
 
-    Shared by all five conformer terms (bond/angle/chiral/cistrans/plane) so the
+    Shared by the conformer terms (bond/angle/chiral/cistrans/torsion) so the
     omitted / explicit-0 / null cases can't drift between them: an OMITTED ``slack`` ->
     the per-term ``default``; an explicit ``slack: 0`` -> 0.0 (a hard, zero-width
     restraint, NOT the default); a ``slack: null`` -> the ``default`` (null is treated as
@@ -476,7 +425,6 @@ def _conf_slack(conformer_config: dict | None, key: str, default: float) -> floa
 
 def _build_vdw_config(
     ligand_confs: list[LigandConf],
-    polymer_atoms: np.ndarray,
     conformer_config: dict,
     active_sites: np.ndarray,
     g2l: dict,
@@ -494,11 +442,7 @@ def _build_vdw_config(
     """
     vcfg = (conformer_config or {}).get("vdw", {}) or {}
     weight = _conf_weight(conformer_config, "vdw")
-    if (
-        weight <= 0.0
-        or (not ligand_confs and len(polymer_atoms) == 0)
-        or elements is None
-    ):
+    if weight <= 0.0 or not ligand_confs or elements is None:
         return None
 
     lig_radius: dict[int, float] = {}
@@ -507,9 +451,6 @@ def _build_vdw_config(
         for i, atom in enumerate(lc.mol.GetAtoms()):
             lig_radius[int(gidx[i])] = _vdw_radius(atom.GetAtomicNum())
     elements = np.asarray(elements)
-    for g in polymer_atoms:
-        if 0 <= int(g) < len(elements) and int(elements[int(g)]) > 0:
-            lig_radius[int(g)] = _vdw_radius(int(elements[int(g)]))
     ligand_global = np.array(sorted(lig_radius), dtype=np.int64)
     # every ligand atom is in active_sites (added in build_spec when VdW is on)
     ligand_local = np.array([g2l[int(g)] for g in ligand_global], dtype=np.int64)
@@ -562,102 +503,46 @@ def _build_vdw_config(
 
 
 def _build_active_vdw_config(
-    polymer_atoms: np.ndarray,
     conformer_config: dict,
     active_sites: np.ndarray,
     elements: np.ndarray | None,
-    bonds,
-    angles,
     chemistry=None,
     ligand_confs=(),
 ) -> ActiveVdwConfig | None:
-    """Build dynamic polymer-involving VdW metadata in local active-site space."""
+    """Build dynamic active-active VdW metadata in local active-site space.
+
+    These pairs couple conformer-restrained ligand atoms with active atoms that other
+    restraints move. Covalent exclusions come from the shared chemistry topology.
+    """
 
     weight = _conf_weight(conformer_config, "vdw")
     static_ligands = {int(g) for lc in ligand_confs for g in lc.global_indices}
-    moving = set(map(int, polymer_atoms)) | static_ligands
     extra_active = set(map(int, active_sites)) - static_ligands
     if (
         weight <= 0.0
         or elements is None
-        or (
-            len(polymer_atoms) == 0
-            and (chemistry is None or not extra_active or not moving)
-        )
+        or chemistry is None
+        or not extra_active
+        or not static_ligands
     ):
         return None
-    elements = np.asarray(elements)
-    g2l = {int(g): i for i, g in enumerate(active_sites)}
-    radii = np.array(
-        [
-            _vdw_radius(int(elements[g])) if int(elements[g]) > 0 else 0.0
-            for g in active_sites
-        ],
-        dtype=np.float64,
+    typed = chemistry.subset(
+        active_sites,
+        active_sites,
+        static_ligands,
+        static_ligands,
+        (conformer_config.get("vdw") or {}).get("mode", VDW_MODE_DEFAULT),
+        active=True,
     )
-    if chemistry is not None:
-        radii = chemistry.radii[active_sites]
-    polymer_set = {int(g) for g in polymer_atoms}
-    polymer_mask = np.array([int(g) in polymer_set for g in active_sites], dtype=bool)
-    n_active = len(active_sites)
-    excluded = set()
-
-    def exclude(global_i, global_j):
-        if global_i not in g2l or global_j not in g2l:
-            return
-        i, j = sorted((g2l[int(global_i)], g2l[int(global_j)]))
-        if i != j:
-            excluded.add(i * n_active + j)
-
-    adjacency: dict[int, set[int]] = {}
-    for g0, g1, *_ in bonds:
-        g0, g1 = int(g0), int(g1)
-        adjacency.setdefault(g0, set()).add(g1)
-        adjacency.setdefault(g1, set()).add(g0)
-
-    # Exclude every pair separated by at most three covalent bonds (1-2/1-3/1-4),
-    # including paths that cross peptide or phosphodiester links.
-    for start in adjacency if chemistry is None else ():
-        seen = {start}
-        frontier = {start}
-        for _distance in range(3):
-            frontier = {
-                neighbour
-                for atom in frontier
-                for neighbour in adjacency.get(atom, ())
-                if neighbour not in seen
-            }
-            for end in frontier:
-                exclude(start, end)
-            seen.update(frontier)
-
-    # Keep explicit angle exclusions even if an incomplete external geometry source
-    # supplied an angle without both constituent bonds.
-    for g0, g1, g2, *_ in angles:
-        exclude(g0, g1)
-        exclude(g1, g2)
-        exclude(g0, g2)
-    typed = None
-    if chemistry is not None:
-        excluded.clear()
-        typed = chemistry.subset(
-            active_sites,
-            active_sites,
-            moving,
-            static_ligands,
-            (conformer_config.get("vdw") or {}).get("mode", VDW_MODE_DEFAULT),
-            active=True,
-        )
-
     vcfg = (conformer_config or {}).get("vdw", {}) or {}
     max_neighbors = int(vcfg.get("max_neighbors", 32))
     if max_neighbors < 1:
         raise ValueError("conformer vdw max_neighbors must be >= 1")
     return ActiveVdwConfig(
         weight=weight,
-        radii=radii,
-        polymer_mask=polymer_mask,
-        excluded_codes=np.asarray(sorted(excluded), dtype=np.int64),
+        radii=chemistry.radii[active_sites],
+        polymer_mask=np.zeros(len(active_sites), dtype=bool),
+        excluded_codes=np.empty(0, dtype=np.int64),
         scale=float(vcfg.get("scale", VDW_SCALE_DEFAULT)),
         dmax=float(vcfg.get("dmax", 5.0)),
         max_neighbors=max_neighbors,
@@ -809,8 +694,6 @@ def build_spec(
     angle_restraints: list | None = None,
     dihedral_restraints: list | None = None,
     custom_restraints: list | None = None,
-    polymer_geometry=None,
-    plane_restraints: list | None = None,
     improper_restraints: list | None = None,
     atom_records=(),
     reference_uids=None,
@@ -822,11 +705,7 @@ def build_spec(
     coordinates resolved;
     ``angle_restraints``/``dihedral_restraints``/``improper_restraints``/``chiral_restraints`` carry
     resolved per-group global indices (N=3 for angle, N=4 for
-    dihedral/improper/chiral). ``plane_restraints`` are
-    PlaneRestraintData with ``target_sites`` (a LIST of per-group global-index lists)
-    resolved — the standalone ``plane_restraints_config`` term, which is independent of
-    the conformer ``plane`` sub-block (its own weight/type/gate per entry). The base-pair
-    coplanarity macro also arrives here as pre-resolved PlaneRestraintData.
+    dihedral/improper/chiral).
     """
     ligand_confs = ligand_confs or []
     cfg = conformer_config or {}
@@ -842,7 +721,7 @@ def build_spec(
     ligand_confs = [
         lc for lc in ligand_confs if getattr(lc, "conformer_restraints", False)
     ]
-    if cfg_present and _n_before and not ligand_confs and polymer_geometry is None:
+    if cfg_present and _n_before and not ligand_confs:
         # Print as well as log so the warning survives host logging configurations.
         msg = (
             "conformer_restraints_config present but no ligand opted in "
@@ -868,9 +747,6 @@ def build_spec(
     chiral_restraints = [
         cr for cr in (chiral_restraints or []) if getattr(cr, "run_restr", False)
     ]
-    plane_restraints = [
-        pr for pr in (plane_restraints or []) if getattr(pr, "run_restr", False)
-    ]
     custom_restraints = [
         c for c in (custom_restraints or []) if getattr(c, "run_restr", False)
     ]
@@ -884,64 +760,17 @@ def build_spec(
     dw = _conf_weight(conformer_config, "cistrans")
     dsl = _conf_slack(cfg, "cistrans", 0.0)
     tw = _conf_weight(conformer_config, "torsion")
+    tsl = _conf_slack(cfg, "torsion", 0.0)
     vdw_weight = _conf_weight(conformer_config, "vdw")
-    pw = _conf_weight(conformer_config, "plane")
-    psl = _conf_slack(cfg, "plane", 0.0)
 
-    # Force-field relaxation applies to ligands; polymer calls use relax=False.
     relax_ff = parse_relax_force_field(cfg)
-    ligand_torsions = [] if tw > 0 else None
-    bonds, angles, chirals, cistrans, planes = _extract_conformer(
-        ligand_confs, force_field=relax_ff, extra_torsions=ligand_torsions
+    torsions = [] if tw > 0 else None
+    bonds, angles, chirals, cistrans = _extract_conformer(
+        ligand_confs, force_field=relax_ff, extra_torsions=torsions
     )
-    polymer_atoms = np.empty(0, dtype=np.int64)
-    library = LibraryTargets()
-    if polymer_geometry is not None:
-        pb, pa, pc, _pd, pp = _extract_conformer(
-            polymer_geometry.residue_confs, relax=False
-        )
-        # Library targets replace reference-derived tuples within each covered residue.
-        # Keep uncovered residues' targets without duplicating covered geometry.
-        library = polymer_geometry.library
-        lib_atoms = library.atoms
-        if lib_atoms:
-            pb = [t for t in pb if not lib_atoms.issuperset(t[:2])]
-            pa = [t for t in pa if not lib_atoms.issuperset(t[:3])]
-            pp = [t for t in pp if not lib_atoms.issuperset(t)]
-        bonds.extend(pb)
-        bonds.extend(polymer_geometry.link_bonds)
-        angles.extend(pa)
-        angles.extend(polymer_geometry.link_angles)
-        if cw > 0:
-            uncovered_chirals = {
-                t[0]
-                for t in pc
-                if t[0] in lib_atoms
-                and t[0] not in library.chiral_centers
-                and t[0] not in library.chiral_fallback
-            }
-            if uncovered_chirals:
-                missing_geometry(
-                    f"no chiral definition for atom(s) {sorted(uncovered_chirals)}",
-                    library.on_missing,
-                )
-        pc = [t for t in pc if t[0] not in library.chiral_centers]
-        chirals.extend(pc)  # residue-local stereocentres (Calpha) only
-        # Library planes may cover fused rings as one group. Append inter-residue
-        # link planes directly; residue-local coplanarity checks do not apply to them.
-        planes.extend(pp)
-        planes.extend(polymer_geometry.link_planes)
-        polymer_atoms = np.asarray(polymer_geometry.atom_indices, dtype=np.int64)
-    if tw > 0:
-        library = replace(library, terms={k: list(v) for k, v in library.terms.items()})
-        library.terms["torsion"].extend(ligand_torsions)
+    torsions = torsions or []
     # VdW covalent exclusions must survive even when bond/angle energy blocks are off.
     exclusion_bonds = list(bonds)
-    exclusion_angles = list(angles)
-    # Covalent exclusions survive disabled dictionary energies (including ESD <= 0).
-    exclusion_bonds.extend((*idx, 0.0, None) for idx in library.bond_pairs)
-    exclusion_angles.extend((*idx, 0.0, None) for idx in library.angle_tuples)
-    exclusion_planes = list(planes)
     # Drop disabled terms before collecting active atoms.
     if bw <= 0:
         bonds = []
@@ -951,20 +780,6 @@ def build_spec(
         chirals = []
     if dw <= 0:
         cistrans = []
-    if pw <= 0:
-        planes = []
-
-    # Disabled energies must not add active atoms; topology survives for VdW.
-    library = replace(
-        library,
-        terms={
-            key: [row for row in rows if validate_target(row, key)]
-            if _conf_weight(conformer_config, key) > 0
-            else []
-            for key, rows in library.terms.items()
-        },
-    )
-    planes, plane_conditions, library = prefer_torsions(planes, cistrans, library)
 
     active: set[int] = set()
     for g0, g1, *_ in bonds:
@@ -975,13 +790,8 @@ def build_spec(
         active.update((g0, g1, g2, g3))
     for g0, g1, g2, g3, _ in cistrans:
         active.update((g0, g1, g2, g3))
-    for grp in planes:
-        active.update(grp)
-    for rows in library.terms.values():
-        for row in rows:
-            active.update(row.atoms)
-    for selector in used_peptides(library, plane_conditions):
-        active.update(library.peptides[selector].atoms)
+    for row in torsions:
+        active.update(row.atoms)
     resolved_restraints = itertools.chain(
         distance_restraints,
         rmsd_restraints,
@@ -989,7 +799,6 @@ def build_spec(
         dihedral_restraints,
         improper_restraints,
         chiral_restraints,
-        plane_restraints,
         custom_restraints,
     )
     for restraint in resolved_restraints:
@@ -999,7 +808,6 @@ def build_spec(
     if vdw_weight > 0:
         for lc in ligand_confs:
             active.update(int(g) for g in lc.global_indices)
-        active.update(int(g) for g in polymer_atoms)
 
     active_sites = np.array(sorted(active), dtype=np.int64)
     g2l = {int(g): i for i, g in enumerate(active_sites)}
@@ -1020,7 +828,7 @@ def build_spec(
             f"'both', got {vdw_mode!r}"
         )
     chemistry = None
-    if vdw_weight > 0 and (ligand_confs or len(polymer_atoms)):
+    if vdw_weight > 0 and ligand_confs:
         from rgi_toolkit._vdw_chemistry import build_chemistry
 
         chemistry = build_chemistry(
@@ -1029,9 +837,7 @@ def build_spec(
             atom_records,
             cfg,
             reference_uids,
-            library.source,
-            exclusion_bonds,
-            exclusion_planes,
+            bonds=exclusion_bonds,
         )
     vdw_intra = (
         _build_intramolecular_vdw(ligand_confs, conformer_config, g2l, chemistry)
@@ -1047,7 +853,6 @@ def build_spec(
     vdw_config = (
         _build_vdw_config(
             ligand_confs,
-            polymer_atoms,
             conformer_config,
             active_sites,
             g2l,
@@ -1055,16 +860,12 @@ def build_spec(
             chemistry,
         )
         if vdw_mode in ("intermolecular", "both")
-        or (chemistry is not None and len(polymer_atoms))
         else None
     )
     active_vdw_config = _build_active_vdw_config(
-        polymer_atoms,
         conformer_config,
         active_sites,
         elements,
-        exclusion_bonds,
-        exclusion_angles,
         chemistry,
         ligand_confs,
     )
@@ -1131,27 +932,19 @@ def build_spec(
             weight=np.full(len(cistrans), dw / CISTRANS_ESD**2 if use_esd else dw),
             mask=np.ones(len(cistrans)),
         )
-    plane = None
-    # Conformer planes share a weight, slack and gate. Selection-driven planes
-    # use the separate group_plane arrays below.
-    plane_groups = list(planes)
-    if plane_groups:
-        # variable group size -> pad to the widest group; padding columns hold local
-        # index 0 (a valid atom) and are zeroed in grp_mask (same layout as distance).
-        n_plane = len(plane_groups)
-        max_atoms = max(len(grp) for grp in plane_groups)
-        idx = np.zeros((n_plane, max_atoms), dtype=np.int64)
-        grp_mask = np.zeros((n_plane, max_atoms), dtype=np.float64)
-        for r, grp in enumerate(plane_groups):
-            for c, g in enumerate(grp):
-                idx[r, c] = g2l[g]
-                grp_mask[r, c] = 1.0
-        plane = PlaneArrays(
-            idx=idx,
-            grp_mask=grp_mask,
-            slack=np.full(n_plane, psl),
-            weight=pw * grp_mask.sum(axis=-1) / (PLANE_ESD**2 if use_esd else 1.0),
-            mask=np.ones(n_plane),
+    torsion = None
+    if torsions:
+        torsion = TorsionArrays(
+            idx=np.array(
+                [[g2l[g] for g in row.atoms] for row in torsions], dtype=np.int64
+            ),
+            phi0=np.array([row.value for row in torsions]),
+            slack=np.full(len(torsions), tsl),
+            weight=inverse_variance_weights(
+                [row.esd for row in torsions], tw, "torsion", use_esd=use_esd
+            ),
+            mask=np.ones(len(torsions)),
+            period=np.array([row.period for row in torsions], dtype=np.int64),
         )
 
     distance = (
@@ -1245,65 +1038,18 @@ def build_spec(
         else None
     )
 
-    group_plane = None
-    if plane_restraints:
-        n = len(plane_restraints)
-        # Each entry POOLS all of its groups into one plane, so a row is the concatenated
-        # atom list (padded to the widest entry). `free` is therefore per-ATOM: it repeats
-        # each group's `move_free` flag across that group's atoms.
-        pooled = [
-            [int(s) for grp in pr.target_sites for s in grp] for pr in plane_restraints
-        ]
-        free_flags = [
-            [
-                1.0 if pr.move_free[gi] else 0.0
-                for gi, grp in enumerate(pr.target_sites)
-                for _ in grp
-            ]
-            for pr in plane_restraints
-        ]
-        max_atoms = max(len(row) for row in pooled)
-        idx = np.zeros((n, max_atoms), dtype=np.int64)
-        grp_mask = np.zeros((n, max_atoms))
-        free = np.zeros((n, max_atoms))
-        for r, (row, flags) in enumerate(zip(pooled, free_flags)):
-            local = [g2l[g] for g in row]
-            idx[r, : len(local)] = local
-            grp_mask[r, : len(local)] = 1.0
-            free[r, : len(flags)] = flags
-        start_sigma, stop_sigma, start_step, stop_step = _window_arrays(
-            plane_restraints, conf_start_sigma
-        )
-        group_plane = GroupPlaneArrays(
-            idx=idx,
-            grp_mask=grp_mask,
-            free=free,
-            target1=np.array([float(r.target1) for r in plane_restraints]),
-            target2=np.array([float(r.target2) for r in plane_restraints]),
-            geom_type=np.array(
-                [DIST_TYPE_CODES[r.geom_type] for r in plane_restraints], dtype=np.int64
-            ),
-            weight=np.array([float(r.weight) for r in plane_restraints]),
-            mask=np.ones(n),
-            start_sigma=start_sigma,
-            stop_sigma=stop_sigma,
-            start_step=start_step,
-            stop_step=stop_step,
-        )
-
     spec = RestraintSpec(
         n_active=len(active_sites),
         active_sites=active_sites,
         bond=bond,
         angle=angle,
         chiral=chiral,
-        plane=plane,
         cistrans=cistrans_arr,
+        torsion=torsion,
         distance=distance,
         rmsd=rmsd,
         group_angle=group_angle,
         group_dihedral=group_dihedral,
-        group_plane=group_plane,
         vdw=vdw_arrays,
         vdw_config=vdw_config,
         group_improper=group_improper,
@@ -1317,13 +1063,6 @@ def build_spec(
         conf_start_step=conf_start_step,
         conf_stop_step=conf_stop_step,
         custom=custom_specs,
-    )
-    append_library_arrays(
-        spec,
-        library,
-        conformer_config,
-        g2l,
-        reference_plane_conditions=plane_conditions,
     )
     vdw_parts = []
     if vdw_intra is not None:
@@ -1342,15 +1081,14 @@ def build_spec(
         )
     vdw_desc = "+".join(vdw_parts) if vdw_parts else "off"
     logger.info(
-        "built spec: n_active=%d bonds=%d angles=%d chirals=%d plane=%d cistrans=%d torsion=%d "
+        "built spec: n_active=%d bonds=%d angles=%d chirals=%d cistrans=%d torsion=%d "
         "distances=%d rmsd=%d group_angle=%d group_dihedral=%d "
-        "group_improper=%d group_plane=%d group_chiral=%d "
+        "group_improper=%d group_chiral=%d "
         "vdw=%s custom=%d relax_ff=%s use_esd=%s",
         spec.n_active,
         len(spec.bond.idx) if spec.bond is not None else 0,
         len(spec.angle.idx) if spec.angle is not None else 0,
         len(spec.chiral.idx) if spec.chiral is not None else 0,
-        len(spec.plane.idx) if spec.plane is not None else 0,
         len(spec.cistrans.idx) if spec.cistrans is not None else 0,
         len(spec.torsion.idx) if spec.torsion is not None else 0,
         len(distance_restraints),
@@ -1358,7 +1096,6 @@ def build_spec(
         len(angle_restraints),
         len(dihedral_restraints),
         len(improper_restraints),
-        len(plane_restraints),
         len(chiral_restraints),
         vdw_desc,
         len(custom_specs),

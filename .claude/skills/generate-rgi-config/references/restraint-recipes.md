@@ -15,7 +15,7 @@ Recurring decisions, in plain terms:
   fold freely first and be nudged near the end (e.g. conformer terms often read better
   applied late, once the pocket exists).
 - **Degrees, not radians.** `angle` / `dihedral` targets are in degrees in the config
-  (`distance` / `plane` / `rmsd` are in Angstrom).
+  (`distance` / `rmsd` are in Angstrom).
 - **Signed volume.** `chiral` targets are Angstrom cubed, centered on group 1, with
   no division by six; switching two groups reverses the sign.
 
@@ -104,36 +104,31 @@ group; explicit indices may select prediction groups only.
 
 Holds a **ligand** near its ideal RDKit geometry while the pocket forms: bond lengths,
 bond angles, chirality (`chiral`), cis/trans of double bonds (`cistrans`), optional
-sp2 single-bond torsions (`torsion`), best-fit-plane
-flatness of rings + sp2 groups (`plane`, opt-in), and clash avoidance (`vdw`). It is a single
-dict (not a list).
+torsions about acyclic sp2-sp2 single bonds (`torsion`), and clash avoidance (`vdw`). It is a
+single dict (not a list).
 
 > "Don't let the bound ATP distort into a weird shape."
 
 ```yaml
 conformer_restraints_config:
   start_sigma: 1            # often applied late, once the pocket exists (optional)
-  # torsion: {weight: 1.0}  # OFF by default; general chi/omega/sp2 torsions
-  # plane: {weight: 1.0}  # OFF by default; add it to flatten aromatic rings + sp2 groups (best-fit plane)
+  # torsion: {weight: 1.0}  # OFF by default; ligand torsions about acyclic sp2-sp2 single bonds
 ```
 
 An empty conformer block enables bond/angle/chiral/cistrans/vdw at weight 1.
 VdW defaults to `mode: intermolecular` in version 0.3.0; set `mode: both` to include
 intramolecular contacts or `mode: intramolecular` to use only those contacts. Omit their
 sub-blocks unless overriding values; disable unwanted terms explicitly with weight 0.
-Plane and torsion stay off even with empty sub-blocks and require explicit positive weights.
-Overlapping conformer planes yield to enabled cistrans/torsion tuples; unrelated planes remain active.
+Torsion stays off even with an empty sub-block and requires an explicit positive weight.
 
 > ⚠ **A conformer block does nothing without the per-ligand opt-in flag** (placement
 > differs per tool — see `tools.md`). This is the single most common silent no-op. Always
 > write the opt-in alongside the block.
 
-Ligand `cistrans` covers acyclic non-aromatic double bonds; `torsion` covers conjugated
-single sp2-sp2 axes. Both require real bond orders. For polymers, `torsion` covers
-chi/omega/sp2. Enabled `plane` covers aromatic/conjugated rings and non-ring sp2 groups,
-except groups containing all four atoms of an active cistrans or torsion tuple. Report the
-built spec's counts, which depend on the modeled atoms,
-reference relaxation, dictionary geometry, and overlap filtering.
+Ligand `cistrans` covers acyclic non-aromatic double bonds; `torsion` covers acyclic
+single sp2-sp2 bonds. Both require real bond orders. Conformer restraints apply to ligands
+only; an opt-in on a protein, DNA or RNA chain raises at setup. Report the built spec's
+counts, which depend on the modeled atoms and reference relaxation.
 
 ---
 
@@ -167,66 +162,7 @@ config.md.
 
 ---
 
-## 5. Plane — "keep this group flat / these groups coplanar"
-
-`plane_restraints_config` restrains a group's **out-of-plane RMS deviation** (Angstrom, target 0).
-Reach for it when the user says *flat*, *planar*, *coplanar*, *stacked*, or *puckered*. Several
-`atom_selectionN` in ONE entry are **pooled into a single plane** — that is the "keep these two
-coplanar" idiom (separate entries = separate planes).
-
-```yaml
-plane_restraints_config:
-  # "keep this base flat" — with a 0.1 A tolerance
-  - atom_selection1: "chain A and resid 5 and not backbone"
-    flat-bottomed2: {target_plane2: 0.1}
-
-  # "make these two bases stack in one plane, moving only the first"
-  - atom_selection1: "chain A and resid 10 and not backbone"
-    atom_selection2: "chain B and resid 24 and not backbone"
-    move: 1
-```
-
-Three things that differ from the other blocks:
-
-- **The type block is optional.** Omit it for a plain `harmonic` toward 0 (the usual case). Add
-  `flat-bottomed2: {target_plane2: <A>}` when the user will accept some pucker.
-- **Targets are Angstrom**, not degrees — there is no `unit` key here.
-- **`move` defaults to every group free** (a plane has no vertex/axis to pin). Set `move: 1` when one
-  group should be treated as the fixed plane.
-
-For "make this loop lie in the same plane it has in *that other structure*", write the second group as
-`ref1 and <selection>` plus a `refs.ref1` block: the plane then comes from the reference and the
-prediction is pulled onto it.
-
-Note the group's atoms become optimized atoms, which drops them from the fixed-background VdW partner
-list — mention it if the user is also relying on VdW to keep a ligand off that group.
-
----
-
-## 6. Base pair — "pair these two nucleotides"
-
-`base_pair_restraints_config` is a macro for Watson–Crick geometry: it generates the
-base-specific H-bond distances and, by default, a coplanarity plane. Each residue selector
-must match exactly one nucleotide.
-
-```yaml
-base_pair_restraints_config:
-  - residue1: "chain A and resid 5"
-    residue2: "chain B and resid 12"
-    # pair: GC          # optional override; GU wobble must be explicit
-    # target: [2.7, 3.1]
-    # coplanar: true
-    # move: both        # both / 1 / 2 for the H-bond corrections
-```
-
-Standard GC/CG and AT/AU orientations are auto-detected from `resname`. Use a scalar
-`target` for harmonic distance or `[low, high]` for a flat-bottomed window. The sigma/step
-window gates the generated H-bond distances **and** the coplanarity plane (it is emitted as a
-`plane_restraints_config` restraint), so `stop_sigma` releases both together.
-
----
-
-## 7. Custom — "something the six built-ins don't cover"
+## 5. Custom — "something the built-in types don't cover"
 
 Write the restraint as a **math formula** over named atom-group centroids — no Python, no
 tool change. Use it for symmetry, equidistance, radius-of-gyration, or any algebraic combo.

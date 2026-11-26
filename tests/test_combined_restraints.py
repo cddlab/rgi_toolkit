@@ -171,9 +171,6 @@ def test_setup_skips_unused_conformer_adapter_work(conformer):
         def get_elements(self):
             raise AssertionError("unused element extraction")
 
-        def get_reference_positions(self):
-            raise AssertionError("unused polymer geometry")
-
     cr = CombinedRestraints()
     cr.setup(
         ExpensiveAdapter([AtomRecord("A", 1, 0), AtomRecord("B", 1, 1)]),

@@ -123,58 +123,6 @@ def _peptide(sequence):
     ), coords
 
 
-def test_dictionary_free_chi_omega_and_sp2_keep_reference_periods(monkeypatch):
-    from rgi_toolkit import monlib_geom
-    from rgi_toolkit.polymer import build_polymer_geometry
-
-    def no_download(*args, **kwargs):
-        pytest.fail("dictionary-free chemistry must not load a monomer library")
-
-    monkeypatch.setattr(monlib_geom.MonomerLibrary, "load", no_download)
-    adapter, coords = _peptide("SFR")
-    config = {key: {"weight": 0} for key in ("bond", "angle", "chiral", "vdw")}
-    config["torsion"] = {"weight": 1}
-    geometry = build_polymer_geometry(adapter, config)
-    targets = geometry.library
-    assert not targets.atoms
-    assert len(targets.peptides) == 2
-    lookup = {(r.resid, r.name): r.index for r in adapter.iter_atoms()}
-    for resid, names, period, esd in (
-        (1, ("N", "CA", "CB", "OG"), 3, 10),
-        (2, ("CA", "CB", "CG", "CD1"), 6, 10),
-        (3, ("CD", "NE", "CZ", "NH2"), 2, 5),
-    ):
-        quad = tuple(lookup[resid, name] for name in names)
-        (row,) = [r for r in targets.terms["torsion"] if r.atoms == quad]
-        assert row.period == period
-        assert row.esd == pytest.approx(math.radians(esd))
-    assert all(r.period in (1, 2, 3, 6) for r in targets.terms["torsion"])
-    spec = build_spec(conformer_config=config, polymer_geometry=geometry)
-    prepared = numpy_energy.prepare_spec(spec)
-    # Only omega deviates at the embedded reference; every chi uses its own reference.
-    free = replace(
-        spec,
-        torsion=replace(
-            spec.torsion, mask=spec.torsion.mask * (spec.torsion.period != 1)
-        ),
-    )
-    assert numpy_energy.total_energy(
-        coords[spec.active_sites], numpy_energy.prepare_spec(free)
-    ) == pytest.approx(0, abs=1e-15)
-    assert numpy_energy.total_energy(coords[spec.active_sites], prepared) >= 0
-
-
-def test_missing_chi_atoms_warn_instead_of_inventing_coordinates(caplog):
-    from rgi_toolkit.polymer import build_polymer_geometry
-
-    adapter, _ = _peptide("S")
-    records = [r for r in adapter.iter_atoms() if r.name != "OG"]
-    adapter.iter_atoms = lambda: iter(records)
-    geometry = build_polymer_geometry(adapter, {"torsion": {"weight": 1}})
-    assert not geometry.library.terms["torsion"]
-    assert "chi1 (missing atoms)" in caplog.text
-
-
 def _ligand(smiles, offset=0, enabled=True):
     mol = Chem.AddHs(Chem.MolFromSmiles(smiles))
     assert AllChem.EmbedMolecule(mol, randomSeed=631) == 0
@@ -192,9 +140,7 @@ def test_cumulated_double_bonds_do_not_define_ez_dihedrals(smiles):
     from rgi_toolkit.featurizer import _extract_conformer
 
     ligand = _ligand(smiles)
-    bonds, angles, _chirals, cistrans, _planes = _extract_conformer(
-        [ligand], relax=False
-    )
+    bonds, angles, _chirals, cistrans = _extract_conformer([ligand], relax=False)
     assert bonds and angles
     assert not cistrans
 
@@ -203,9 +149,7 @@ def test_azide_does_not_remove_isolated_or_conjugated_alkene_restraints():
     from rgi_toolkit.featurizer import _extract_conformer
 
     ligand = _ligand("CN=[N+]=[N-].C/C=C/C=C/C")
-    _bonds, _angles, _chirals, cistrans, _planes = _extract_conformer(
-        [ligand], relax=False
-    )
+    _bonds, _angles, _chirals, cistrans = _extract_conformer([ligand], relax=False)
     assert {(row[1], row[2]) for row in cistrans} == {(5, 6), (7, 8)}
 
 
@@ -270,7 +214,7 @@ def test_one_four_exclusions_survive_disabled_geometry_blocks(use_esd, geometry_
     config = {
         "vdw": {"scale": 1.0, "mode": "both"},
         "use_esd": use_esd,
-        **{key: {"weight": geometry_weight} for key in ("bond", "angle", "plane")},
+        **{key: {"weight": geometry_weight} for key in ("bond", "angle")},
     }
     plain = build_spec([chain], conformer_config=config)
     np.testing.assert_array_equal(plain.vdw.idx, [[0, 4]])
@@ -278,8 +222,6 @@ def test_one_four_exclusions_survive_disabled_geometry_blocks(use_esd, geometry_
     np.testing.assert_allclose(plain.vdw.r_min, [3.4])
     aromatic = _ligand("c1ccccc1")
     assert build_spec([aromatic], conformer_config=config).vdw is None
-    explicit = build_spec([aromatic], conformer_config=dict(config, plane={}))
-    assert explicit.vdw is None
 
 
 def test_background_residue_and_ligand_chemistry_are_typed_without_opt_in():
@@ -342,74 +284,6 @@ def test_one_four_exclusions_cross_peptide_links_in_dynamic_paths(backend, activ
     prepared = prepare_chemistry(ops, host, ops.prepare_constant(coords))
     _, _, allowed = pair_parameters(ops, prepared, 0, ops.asint(np.arange(3)))
     np.testing.assert_array_equal(np.asarray(allowed), [False, False, True])
-
-
-def test_dictionary_energy_types_do_not_override_elemental_vdw_radii(tmp_path):
-    # Deliberately nonstandard library radii must not change elemental contacts.
-    from tests.test_monlib_dictionary import _loop
-
-    (tmp_path / "list").mkdir()
-    (tmp_path / "l").mkdir()
-    (tmp_path / "list/mon_lib_list.cif").write_text("data_link_list\n")
-    component = "data_comp_list\n_chem_comp.id LIG\n_chem_comp.group non-polymer\n\ndata_comp_LIG\n"
-    component += _loop(
-        "chem_comp_atom",
-        "comp_id atom_id type_symbol type_energy charge",
-        [
-            ("LIG", "N1", "N", "SPECIAL_D", 1),
-            ("LIG", "O1", "O", "SPECIAL_A", 0),
-            ("LIG", "C1", "C", "MISSING", 0),
-        ],
-    )
-    (tmp_path / "l/LIG.cif").write_text(component)
-    energy = "data_energy\n" + _loop(
-        "lib_atom",
-        "type weight hb_type vdw_radius vdwh_radius ion_radius element valency sp",
-        [
-            ("SPECIAL_D", 14, "D", 1.4, 1.41, 1.32, "N", 4, 3),
-            ("SPECIAL_A", 16, "A", 1.3, 1.31, 1.28, "O", 2, 2),
-            ("C", 12, "N", 1.7, 1.71, 0, "C", 4, 3),
-        ],
-    )
-    (tmp_path / "ener_lib.cif").write_text(energy)
-    records = [
-        AtomRecord("L", 1, i, name, "ligand", "LIG")
-        for i, name in enumerate(("N1", "O1", "C1"))
-    ]
-    chemistry = build_chemistry(
-        [],
-        np.array([7, 8, 6]),
-        records,
-        {"monomer_library": str(tmp_path), "use_esd": True},
-    )
-    table = Chem.GetPeriodicTable()
-    assert chemistry.pair(0, 1) == pytest.approx(
-        (table.GetRvdw(7) + table.GetRvdw(8), 25)
-    )
-    np.testing.assert_array_equal(
-        chemistry.radii, [table.GetRvdw(z) for z in (7, 8, 6)]
-    )
-
-    # Unknown dictionary energy types and donor charge do not change the radii.
-    (tmp_path / "l/LIG.cif").write_text(component.replace("SPECIAL_D", "UNKNOWN_N"))
-    donor = LigandConf(Chem.MolFromSmiles("[NH4+]"), np.zeros((1, 3)), np.array([0]))
-    fallback = build_chemistry(
-        [donor], np.array([7, 8, 6]), records, {"monomer_library": str(tmp_path)}
-    )
-    np.testing.assert_array_equal(fallback.radii, chemistry.radii)
-
-    # Dictionary bonds still control exclusions even with nonstandard energy types.
-    component += _loop(
-        "chem_comp_bond",
-        "comp_id atom_id_1 atom_id_2 type value_dist value_dist_esd",
-        [("LIG", "N1", "O1", "single", 1.4, 0.02)],
-    )
-    (tmp_path / "l/LIG.cif").write_text(component)
-    bonded = build_chemistry(
-        [], np.array([7, 8, 6]), records, {"monomer_library": str(tmp_path)}
-    )
-    assert bonded.pair(0, 1) is None
-    np.testing.assert_array_equal(bonded.radii, chemistry.radii)
 
 
 @pytest.mark.parametrize("backend", ["numpy", "torch", "jax"])

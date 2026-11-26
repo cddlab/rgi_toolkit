@@ -22,10 +22,22 @@ Try RGI in [Google Colab](#google-colab), or use one of the
 
 ## Features
 
-- Control **distances, angles and dihedrals** between selected atom groups.
-- Restrain **ligand geometry** with bond, angle, chiral, cis/trans and VdW terms.
-- Guide structures toward one or more **PDB/mmCIF references** with superposed RMSD restraints.
-- Define **custom differentiable energies** as expressions over named atom selections.
+RGI-toolkit provides eight restraint types:
+
+- **Distance**: the centroid distance between two atom groups.
+- **Angle**: the angle formed by three group centroids.
+- **Dihedral**: the dihedral angle defined by four group centroids.
+- **Improper**: the ordered improper angle of four group centroids.
+- **Chiral**: the signed volume of four group centroids.
+- **Reference RMSD**: the superposed RMSD to one or more PDB/mmCIF references.
+- **Ligand conformer**: ligand bond, angle, chiral, cis/trans and VdW terms, plus an
+  optional sp²–sp² torsion term.
+- **Custom**: differentiable energies written as expressions or Python functions
+  over named atom selections.
+
+Additional features:
+
+- Anchor distance, angle, dihedral, improper and chiral groups to external reference structures.
 - Combine restraint types, adjust weights and set activation windows during denoising.
 - Use the same configuration and atom-selection syntax across **PyTorch and JAX** integrations.
 

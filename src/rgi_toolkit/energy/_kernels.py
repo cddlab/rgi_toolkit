@@ -274,29 +274,3 @@ def rmsd_energy(
     value = ops.sqrt(mean_squared + EPS)
     delta = G.restraint_delta(ops, value, target1, target2, geom_type)
     return ops.sum(weight * delta * delta * mask)
-
-
-def plane_energy(ops, positions, idx, grp_mask, slack, weight, mask):
-    value = G.plane_rms(ops, positions[..., idx, :], mask=grp_mask)
-    delta = ops.maximum(0.0, value - slack)
-    return ops.sum(weight * delta * delta * mask)
-
-
-def group_plane_energy(
-    ops,
-    positions,
-    idx,
-    grp_mask,
-    free,
-    target1,
-    target2,
-    geom_type,
-    weight,
-    mask,
-):
-    group_position = positions[..., idx, :]
-    fixed = ops.stop_gradient(group_position)
-    group_position = ops.where(free[..., None] > 0, group_position, fixed)
-    value = G.plane_rms(ops, group_position, mask=grp_mask)
-    delta = G.restraint_delta(ops, value, target1, target2, geom_type)
-    return ops.sum(weight * delta * delta * mask)

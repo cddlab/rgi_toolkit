@@ -35,8 +35,8 @@ class StereoGenerationError(ValueError):
 def parse_relax_force_field(conformer_config: dict | None) -> str:
     """Validated ligand ``relax_force_field``; ``"uff"`` when omitted.
 
-    Mirrors ``monlib_geom.parse_config``: the module that consumes the vocabulary owns its
-    validation, and ``config.py`` calls this while PARSING so a typo raises there rather
+    The module that consumes the vocabulary owns its validation, and ``config.py``
+    calls this while PARSING so a typo raises there rather
     than several minutes later. Validating only the config KEY would not be enough -- an
     unknown value would slip through unnoticed on any run where no ligand opts in, leaving
     a `mmf94` typo silently running UFF.
@@ -600,7 +600,7 @@ def ff_relax(mol, coords, force_field="uff", *, stereo_mol=None):
     disagreed with the source graph, and otherwise falls back to the original conformer.
 
     Relaxation uses molecule copies because MMFF typing can change aromatic flags and
-    bond orders used by downstream ``cistrans`` and ``plane`` construction. Unsupported
+    bond orders used by downstream ``cistrans`` construction. Unsupported
     MMFF atom types are rejected before optimization.
 
     Both force fields use ``maxIters=200`` and accept return codes 0 and 1. Code 1 means

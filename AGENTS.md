@@ -90,19 +90,14 @@ Design = **3 layers + autodiff + static shapes + GPU-complete optimization**:
    ops facade; `energy/{numpy,torch,jax}_energy.py` are thin public API adapters. The
    single `energy/_terms.py` `TermDef` registry drives spec packing, dispatch, gating,
    and breakdown for
-   `bond/angle/chiral/plane/cistrans/torsion/vdw/distance/rmsd/group_angle/group_dihedral/group_improper/group_chiral/group_plane`
-   (cistrans = ligand acyclic double-bond E/Z; torsion = protein chi, peptide omega and
-   acyclic sp2 axes, opt-in/off by default; plane = [servalcat](https://github.com/keitaroyam/servalcat)-style best-fit
-   plane over whole planar atom GROUPS (aromatic/conjugated rings + non-ring sp2 groups),
-   penalising each group's out-of-plane RMS deviation via the smallest-eigenvalue plane
-   normal (stop-gradient like `rmsd`'s Kabsch rotation), opt-in/off by
-   default; rmsd = Kabsch-superposed RMSD toward a target,
-   fit/calc separable; `group_angle`/`group_dihedral`/`group_improper` = the angle/dihedral/improper of 3/4 atom
-   GROUPS' centroids — the angular analogue of the centroid-distance restraint, distinct from the
-   per-atom `angle`/`cistrans`/`torsion` conformer terms; `group_plane` = the SAME best-fit-plane quantity as
-   `plane` but over selection-resolved groups (`plane_restraints_config`), with the four
-   distance-style types and a PER-ENTRY gate instead of the shared conformer one — every path,
-   including custom/reference restraints, uses the same stop-gradient plane/Kabsch primitives).
+   `bond/angle/chiral/cistrans/torsion/vdw/distance/rmsd/group_angle/group_dihedral/group_improper/group_chiral`
+   (cistrans = ligand acyclic double-bond E/Z; torsion = ligand torsions about acyclic
+   sp2-sp2 single bonds, period 2, opt-in/off by default; rmsd = Kabsch-superposed RMSD toward
+   a target, fit/calc separable; `group_angle`/`group_dihedral`/`group_improper` = the
+   angle/dihedral/improper of 3/4 atom GROUPS' centroids — the angular analogue of the
+   centroid-distance restraint, distinct from the per-atom `angle`/`cistrans`/`torsion`
+   conformer terms; `group_chiral` = the signed volume of four group centroids — every path,
+   including custom/reference restraints, uses the same stop-gradient Kabsch primitive).
    `prepare_spec(spec)` → backend arrays;
    `total_energy(positions, prepared)` → scalar. Gradients come from autodiff
    (no hand-written grad). `numpy_energy` is the reference;
@@ -198,7 +193,7 @@ Design = **3 layers + autodiff + static shapes + GPU-complete optimization**:
    JAX fuses cheap scalar line-search transitions with pointwise selection; objective
    evaluations and neighbour work still use conditional execution.
    Torch minimization locally disables enclosing autocast. Geometry matrix products
-   use explicit reductions so predictor TF32 settings do not corrupt Kabsch/plane
+   use explicit reductions so predictor TF32 settings do not corrupt Kabsch
    fits; the predictor's global precision setting is unchanged.
    Two cache invariants in `TorchRestraintOptimizer._ensure` that are easy to
    break: (1) every per-optimizer artifact — the prepared spec, the pre-gated `_prepared_g`,
@@ -229,7 +224,7 @@ Design = **3 layers + autodiff + static shapes + GPU-complete optimization**:
   contact. Unsupported environments, oversized problems, or failed compilation
   must keep the existing solver. Never freeze a distance-pruned pair list.
 - Refresh coordinates/background buffers per invocation and retain independent
-  output storage. Rebind peptide alternatives per invocation; evaluate Kabsch/plane
+  output storage. Rebind peptide alternatives per invocation; evaluate Kabsch
   fits per objective call. Invalidate graph caches for shape, device, dtype, gates,
   method, iteration budget, and tolerance. Close partially built graphs and unwind
   dispatch tracing on every capture failure.
@@ -245,24 +240,28 @@ Design = **3 layers + autodiff + static shapes + GPU-complete optimization**:
 #### `featurizer.py`
 
 An empty conformer block enables bond/angle/chiral/cistrans/vdw at weight 1; absent/null
-blocks disable the layer. Plane and torsion default to 0 even with empty sub-blocks.
+blocks disable the layer. Torsion defaults to 0 even with an empty sub-block. Conformer
+restraints are ligand-only in v0.6.0: when a conformer term is enabled,
+`CombinedRestraints.setup` raises if a protein/DNA/RNA `AtomRecord` carries
+`conformer_restraints` (polymer geometry, the monomer library, the conformer `plane` term,
+standalone planes and the base-pair macro remain experimental on the `develop` branch).
 `conformer_restraints_config.use_esd` is a strict boolean (default `false`); `true`
-applies ESD inverse-variance factors to all seven conformer terms at spec packing,
-including reference, dictionary, approximate torsion and static/dynamic VdW paths.
-Plane atom-count factors, targets, slack, topology, gates and invalid-ESD handling
-remain unchanged. Standalone/custom restraints are independent. Positive
-cistrans or torsion rows suppress only conformer plane groups containing their four atoms, using
-local peptide conditions where necessary. VdW topology planes are preserved.
+applies ESD inverse-variance factors to all six conformer terms at spec packing,
+including the approximate torsion and static/dynamic VdW paths. Targets, slack,
+topology, gates and invalid-ESD handling remain unchanged. Standalone/custom restraints
+are independent.
 
 `build_spec(ligand_confs, distance_restraints, conformer_config,
 elements, conf_start_sigma, rmsd_restraints)` — the single place RDKit mols become bond/angle/
 chiral/cistrans/torsion restraints (global indices, multi-ligand) and the dynamic
 fixed-background `VdwConfig` is assembled. Cis/trans E/Z detection keys on
-acyclic, non-aromatic `BondType.DOUBLE` bonds and keeps period 1. Conjugated single
-sp2-sp2 axes add period-2 torsions with approximate 5-degree ESD from the same relaxed
-reference. They need real bond orders, which every tool supplies — chai via its adapter's
+acyclic, non-aromatic `BondType.DOUBLE` bonds and keeps period 1. `_ligand_torsions.py`
+adds period-2 torsions about acyclic sp2-sp2 single bonds, with approximate 5-degree ESD,
+from the same relaxed reference. They need real bond orders, which every tool supplies — chai via its adapter's
 source-SMILES path (`chai/adapter.py` `_mol_from_smiles`, complete graph), the
 geometry-perceived fallback (no SMILES) being all-single so `cistrans=0`.
+`_residue_templates.py` holds RDKit standard-residue templates; they supply polymer
+covalent topology for VdW exclusions only and never generate restraint targets.
 
 `_extract_conformer` does NOT measure targets off the tool's cached conformer directly — it first
 **force-field relaxes** a copy (`_mol_build.ff_relax`, local minimisation from the input coordinates), because
@@ -272,104 +271,33 @@ each tool's cache carries its own idiosyncrasies (boltz v2 Kekulé-localizes aro
 runs only when the mol has an aromatic or DOUBLE bond — the proxy for "real bond orders", since
 relaxing an all-single
 chai/esmfold2 mol would collapse aromatic rings to ~1.5 Å — and an explicit `mmff*` **raises**
-where `uff` silently skips; (2) plane-group membership is confirmed on the **relaxed** coords, so
-changing the force field can change the `plane=` COUNT, while bonds/angles/chirals/cistrans/torsion are
-topology-derived and must not move. `relax=False` (the polymer/monomer-library call site) is a
-separate structural switch and is never affected.
+where `uff` silently skips; (2) changing the force field changes target VALUES only:
+bonds/angles/chirals/cistrans/torsion are topology-derived and their counts must not move.
+`relax=False` remains a separate structural switch and is never affected by the force-field choice.
 
-#### `monlib_geom.py`
-
-Polymer bond/angle/chiral/plane/omega/sp2-torsion targets and ESDs from a **CCP4 monomer
-library** (gemmi, lazy-imported) instead of the predictor's reference conformer — opt in with
-`conformer_restraints_config.monomer_library: true`, a local `"<path>"`, or
-`{path, on_missing}`. A mapping without `path` also requests the automatic cache; omission,
-null and false disable it. Parsing does no I/O. First needed setup shallow-clones
-`MonomerLibrary/monomers` to `$XDG_CONFIG_HOME/rgi_toolkit/monomers` (else
-`~/.config/rgi_toolkit/monomers`), using filelock and validated atomic publication. Completed
-snapshots are reused offline, never auto-updated; source SHA is logged. Explicit paths never
-download. `_monlib_cache.py` owns acquisition. Motivation:
-the reference conformer is NOT refinement geometry — AF3 fills `ref_pos` by ETKDG-embedding the
-free CCD component, giving an unconjugated exocyclic C-N (1.42 Å vs 1.33) and a P-OH phosphate
-(P-OP2 1.69 Å vs 1.52), and the embed's random seed moves those targets ±0.02-0.03 Å per run, so
-`bond`/`angle` measurably degrade nucleotide geometry. `polymer.py` loads the library and collects targets;
-`featurizer.py` DROPS every conformer-derived tuple whose atoms all lie in a covered residue
-(`PolymerGeometry.library.atoms`), so the two sources replace rather than stack, per residue.
-Library planes are named groups — a whole nucleobase (ring + exocyclic + `C1'`) in ONE group where
-SSSR perception splits a purine in two. Keep actual local peptide planes, typically
-`{CA, C, O}(previous) + {N}(current)`, separate from omega. Dictionary ESD means inverse-variance
-weight, **not slack**: with `use_esd: true`, `_monlib_spec.py` packs `weight / ESD**2`;
-otherwise it packs `weight`. Plane additionally
-multiplies by group size so its existing RMS-squared kernel equals the per-atom squared sum.
-Explicit user slack remains separate; reference and dictionary slack default to 0 for all
-terms, including chiral. Nonpositive ESD disables energy, retaining topology exclusions; nonfinite
-active targets/ESDs raise. With `use_esd: true`, reference geometry is also ESD-normalized:
-`_conformer_esd.py` supplies Gemmi-style coordinate-fallback ESDs (bond 0.02 A,
-angle 3 degrees), propagates reference chiral ESDs through the same three-bond /
-three-angle formula, and uses approximate plane 0.02 A and ligand E/Z 5-degree ESDs.
-Reference planes also multiply by group size. Built-in peptide/phosphodiester link
-ESDs enter inverse-variance weights only with `use_esd: true`, never implicit slack. All explicit slack,
-reference targets, periods, term activation and optimizer defaults stay independent
-of normalization. Invalid active reference ESDs raise; dictionary ESD <= 0 retains
-its existing disable semantics. `weight` is still linear (RGI has no factor 0.5),
-so at unit weight / zero slack the harmonic geometry objective is twice Servalcat's.
-Tests in `test_reference_esd.py` cover reference-path energies, autodiff gradients,
-chiral propagation, link slack and mixed dictionary/reference coverage.
-
-`_monlib_records.py` applies link add/change/delete operations to private records before deriving
-chiral scalar-triple-product magnitude and propagated ESD from three bonds/three angles. Keep
-positive/negative/both signs and remove replaced reference centers. Gemmi AtomMod.func may be an
-integer character code: missing an atom deletion can leave a phantom phosphate chiral. Missing
-inputs follow `on_missing` and are logged; strict mode raises. Each residue's incoming and outgoing
-modifications belong to separate links, including at an X-Pro boundary.
-
-Dictionary torsions labeled `omega` or `sp2_sp2*`, plus protein `chi*`, enter `torsion`
-(no backbone phi/psi or complete nucleic backbone torsion set). Preserve
-periodicity (`<=0` becomes 1); convert angular values/ESDs to radians and **negate dictionary torsion
-targets** because RGI and Gemmi use opposite signs. `TRANS/CIS`, `PTRANS/PCIS`, `NMTRANS/NMCIS`
-are local alternatives for all link geometry/modifications. `energy/_peptide.py` chooses per-sample
-state from the START of each minimize, with ties/degenerate geometry trans. Bound masks stay fixed
-through CG/L-BFGS trials and VdW cache rebuilds; never write them into device/dtype or gate caches. The next
-invocation reselects. Local condition tables avoid exponential whole-chain enumeration.
-Tests: `tests/test_monlib_{geom,dictionary,esd,cache}.py` use self-contained fixtures; no installed
-CCP4 library or external download is needed by the suite.
-
-`_polymer_torsions.py` supplies dictionary-free chi/omega/sp2 approximations when
-`torsion` has positive weight, using standard
-RDKit residue templates and only modeled atoms. Chi uses reference targets with periods
-3/6/2 for sp3-sp3/sp3-sp2/sp2-sp2 and approximate ESDs 10/10/5 degrees. Omega uses the same
-per-invocation frozen cis/trans selector with 0/180-degree targets and 5-degree ESD.
-Unknown residues or missing chi atoms warn and skip; an omitted library never downloads one.
-`_polymer_links.py` completes redundant inter-residue link angles against the same
-local geometry that supplies intra-residue targets. At a reference carbonyl, the
-three angles sum to 360 degrees; phosphate angles share one fitted unit partner
-direction. Never measure a cross-residue vector from independently positioned
-reference frames. Complete the reference side of mixed library/reference links
-per local state; missing dictionary links use covered dictionary-local angles.
-Existing dictionary targets, reference residue geometry, ESDs, slack and topology
-are preserved. Tests construct zero-energy cis/trans peptide witnesses and
-unit-vector phosphate witnesses, including partial dictionary coverage.
+With `use_esd: true`, `_conformer_esd.py` supplies Gemmi-style coordinate-fallback ESDs
+(bond 0.02 A, angle 3 degrees), propagates reference chiral ESDs through the same three-bond /
+three-angle formula, and uses approximate ligand E/Z and sp2-torsion 5-degree ESDs; VdW uses
+0.2 A. ESD means inverse-variance weight, **not slack**: explicit slack, reference targets,
+periods, term activation and optimizer defaults stay independent of normalization, and
+reference slack defaults to 0 for all terms, including chiral. Invalid active reference ESDs
+raise. `weight` is still linear (RGI has no factor 0.5), so at unit weight / zero slack the
+harmonic geometry objective is twice Servalcat's. `tests/test_reference_esd.py` covers
+reference-path energies, autodiff gradients and chiral propagation.
 
 Conformer angles within a strict 0.5 degrees of 180 use `2*w*(1+cos(theta))`; nonzero slack
 uses a chord residual with the same angular free interval. This branch and its 0.02-A bond
 norm floor live only in `energy/_kernels.py`, not the group/custom geometry primitives.
 
-**Don't add a REFERENCE-CONFORMER polymer restraint as a default "keep the backbone sane"
-layer under an RMSD restraint.** Measured 2×2 ablation (boltz2, QBP, 3 seeds, MolProbity
-medians): clashscore 4.81 unrestrained, 5.94 RMSD-only, **27.58 conformer-only, 22.91
-conformer+RMSD** — i.e. it made stereochemistry worse on a predictor that already emits
-idealised geometry. That is why `7ee8123` stripped the polymer conformer layer (the
-`conformer_restraints_config` block AND the per-chain opt-in in its seven tool-specific
-shapes) out of every `examples/rmsd/` fixture, using `stop_sigma: 1.0` to heal strain instead.
-**Scope carefully: those arms used the DEFAULT reference-conformer targets, with no
-`monomer_library` key** — the ablation says nothing about library-derived targets, which are
-this section's whole point. Consequence for verification: the usual "a count must be non-zero
-or the restraint silently did nothing" rule INVERTS for those fixtures — the correct signal
-there is an absence (`conformer=False`, `n_rmsd=2`).
-
 #### `config.py`
 
 `resolve_restraints_config(config, base_dir=...)` expands root/section `config_path` JSON/YAML references. Paths in external files are file-relative; Chai extracts its opt-in map after expansion. `RestraintsConfig.from_dict()` parses the shared
 `restraints_config` (one source of truth for boltz YAML / protenix JSON / AF3).
+`REMOVED_SECTIONS` (`plane_restraints_config`, `base_pair_restraints_config`) and
+`REMOVED_CONFORMER_KEYS` (`plane`, `monomer_library`) raise
+`_config_util.removed_feature_error`, which states that the feature is not part of v0.6.0
+and is experimental on the `develop` branch; the custom DSL and `ctx.plane` raise the same
+message for `plane()`.
 
 #### `combined.py`
 
@@ -440,7 +368,8 @@ has a GAP entry right after `UNK` (`… 20:UNK, 21:'-', 22:A, 23:G, 24:C, 25:U, 
 the shim historically passed the gap-less `POLYMER_TYPES` (`… 20:UNK, 21:A, 22:G …`). Indexing
 one with the other leaves PROTEINS right (they sit below the gap) and shifts every NUCLEIC name
 by one — an adenine token reads as `G`, a uridine as `DA`. That silently mis-identifies bases for
-the base-pair macro and for monomer-library lookups. `AF3RestraintAdapter._resolve_name_shift`
+residue-name selection, RMSD sequence alignment and VdW residue-template topology.
+`AF3RestraintAdapter._resolve_name_shift`
 settles it from evidence instead of trusting the vocabulary: it scores both readings by how many
 nucleic tokens land on a name their own `is_rna`/`is_dna` flag allows when the vocabulary
 is unfamiliar. Known gap/gapless vocabularies are identified directly, so an A/G/C-only
@@ -466,7 +395,7 @@ the conformer whitelist only checks the outer key and a bad nested key or VALUE 
 slip through on any run where no ligand opts in. Two RDKit traps it encodes: (1) **MMFF typing
 kekulizes the mol it is handed** (aromatic flags
 cleared, bonds → SINGLE/DOUBLE — reproducible on caffeine), which would corrupt the downstream
-`cistrans`/`plane` perception, so every RDKit call runs on the local `Chem.Mol(mol)` copy, never on
+`cistrans` perception, so every RDKit call runs on the local `Chem.Mol(mol)` copy, never on
 `mol`; (2) **MMFF has no metal parameters** (`MMFFHasAllMoleculeParams` False for Fe where UFF is
 True; `MMFFOptimizeMolecule` then returns −1 without raising). UFF force-field failures
 fall back to the cached conformer (`return None`), while an
@@ -484,36 +413,6 @@ solely because the input used a CCD code: several predictors regenerate CCD `ref
 CCD geometry is not uniformly ideal. Trusted coordinates can opt out explicitly with
 `relax_force_field: {ligand: none}`.
 
-#### Standalone plane restraints (`plane_restr_data.py`)
-
-`plane_restraints_config` is the selection-driven form of the conformer `plane` term: the user names
-atoms with the DSL instead of relying on RDKit perception / the monomer library, so ANY group
-(nucleobase, peptide plane, aromatic side chain) can be held flat. Same measured quantity
-(out-of-plane RMS from the group's own best-fit plane) — so it inherits the
-[servalcat](https://github.com/keitaroyam/servalcat)/Refmac plane-restraint formulation the conformer
-term was modelled on (whole planar GROUP, not per-centre impropers; citations in `README.md`
-under *References*) — but the four distance-style types
-(`target_plane`, in ANGSTROM — no `unit` key) and a PER-ENTRY gate. Non-obvious points:
-
-- **The type block is OPTIONAL** (angle/dihedral raise without one): a plane's target is always 0, so
-  an omitted block means `harmonic{target_plane: 0}`. This is also what lets the base-pair macro
-  express `coplanar_slack: 0` — `harmonic: {}` alone would raise in `parse_geom_type`.
-- **1..4 groups per entry are POOLED into ONE plane** (that is the "keep these coplanar" idiom).
-  Because the group count varies per entry, the spec's `move` mask is per-ATOM (`GroupPlaneArrays.free`)
-  rather than the per-group `move_free` that `group_angle`/`group_dihedral` use. Numbering must be
-  contiguous from 1 — a gap raises (it would shift what `move` indices name).
-- **`move` defaults to every group free** (a plane has no anchor group to pin, unlike the angle vertex
-  / dihedral axis). Pinned atoms still shape the fit but get no gradient (value-preserving, so numpy
-  parity holds).
-- Plane and centroid energies both retain their ordinary mean derivatives. Plane RMS
-  measures a least-squares fit; its weight balances it against other active terms.
-- **A `refN and <selection>` entry is a DIFFERENT energy** and is routed to `RefGeomData("plane")`
-  (a `ref_geom` closure, `_GEOM_SPEC["plane"] = (None, "target_plane")` = caller-supplied group
-  count) instead of the array path: the plane is fitted to the REFERENCE atoms alone and held fixed,
-  and the value is the RMS distance of the prediction atoms from it — the prediction is pulled ONTO
-  the reference's plane. `config.py` counts the entry's groups (`count_plane_groups`) before
-  constructing `RefGeomData` so `n_groups` stays a plain int in all five places it is read.
-
 #### Standalone chiral restraints
 
 `chiral_restraints_config` measures `(c2-c1) dot ((c3-c1) cross (c4-c1))` for four
@@ -526,7 +425,7 @@ per-entry registered term, independent of conformer opt-in or gating.
 
 `_geometry.chiral_points` supplies the same scalar triple product to conformer chiral,
 the standalone kernel, reference closures and custom `chiral(A,B,C,D)` / `ctx.chiral`.
-Keep conformer slack and dictionary `both` semantics unchanged. Built-in and custom
+Keep conformer slack semantics unchanged. Built-in and custom
 groups both use ordinary mean derivatives.
 References use the usual four-group `RefGeomData` route (up to three references,
 at least one prediction group). `tests/test_chiral.py` checks independent determinants,
@@ -600,9 +499,9 @@ below). All tools share sigma_data=16, so the value transfers.
 
 VdW is **not a separate restraint type** — it is the non-bonded term of the **conformer**
 restraint, configured under `conformer_restraints_config.vdw` (one of bond/angle/chiral/
-plane/cistrans/torsion/vdw). `mode` selects the contact category (default `intermolecular`):
+cistrans/torsion/vdw). `mode` selects the contact category (default `intermolecular`):
 
-- **Intramolecular** (`mode: intramolecular`): clashes WITHIN one ligand or polymer chain. Static
+- **Intramolecular** (`mode: intramolecular`): clashes WITHIN one ligand. Static
   ligand pairs exclude all covalent 1-2/1-3/1-4 pairs, regardless of plane membership.
   There is no reference-coordinate cutoff. Ligand pairs are built in
   `featurizer.py` (`_build_intramolecular_vdw`) and carried in `spec.vdw` (`VdwArrays`).
@@ -634,10 +533,10 @@ All paths share `weight * clamp(d - scale*contact, max=0)**2` by default;
 assigns RDKit `GetRvdw(atomic_number)` radii to ALL atoms, including fixed background
 and nonrestrained ligands, exactly as in v0.1.0-a. The unscaled contact is the radius
 sum; there is no cap, environment-dependent atom type, hydrogen-bond/metal/dummy
-correction, or dictionary radius override. Dictionaries and source graphs still
-supply covalent topology. Optional VdW ESD is uniformly 0.2 A. `scale` defaults to
+correction, or radius override. Residue templates and source graphs supply
+covalent topology. Optional VdW ESD is uniformly 0.2 A. `scale` defaults to
 0.775 and multiplies the radius sum. Covalent 1-2/1-3/1-4
-exclusions survive disabled geometry terms and apply to dynamic polymer contacts too.
+exclusions survive disabled geometry terms and apply to dynamic active-active contacts too.
 `energy/_nonbonded.py` gathers common contact,
 inverse-variance and eligibility tables for BOTH neighbor ranking and energy scoring.
 These prepared constants belong to the Torch device/dtype cache; JAX casts table floats to
@@ -652,9 +551,12 @@ migration hint pointing to `intermolecular` (which additionally repels other res
 ligands), mirroring the rejected `backend:` key. An unknown mode raises. VdW defaults to
 weight 1 whenever the conformer block is present; set `vdw: {weight: 0}` to disable it
 (see `featurizer._conf_weight`). The `built spec: ...
-vdw=Iintra+Jinter+Llig/Mbg/Knn` log breaks the counts down: `intra` = intramolecular, `inter`
-+ `lig/bg` together = intermolecular (`inter` = restrained-ligand pairs, `lig/bg` =
-fixed background) — confirm `Jinter>0` when you expect ligand-ligand repulsion.
+vdw=Iintra+Jinter+Llig/Mbg/Knn+Ppoly/Qnn` log breaks the counts down: `intra` = intramolecular,
+`inter` + `lig/bg` together = intermolecular (`inter` = restrained-ligand pairs, `lig/bg` =
+fixed background) — confirm `Jinter>0` when you expect ligand-ligand repulsion. The trailing
+`Ppoly/Qnn` is the active-active list (restrained ligand atoms against atoms moved by other
+restraints); it appears only when such atoms exist, and `poly` always reads 0 in v0.6.0
+(e.g. `0poly/32nn`) because no polymer atom is conformer-restrained.
 The verbose `finalize vdw=` adds the static rows AND **both** optimizer-only dynamic halves on
 **both** backends (torch `TorchRestraintOptimizer.dynamic_vdw_energy`, jax the module-level
 `jax_optim.dynamic_vdw_energy`) — it is computed directly, never as `optimizer.energy - static`,
@@ -676,7 +578,7 @@ sums and gradients are accumulated in bounded chunks. Directed moving rows each
 have weight one half, including overflow rows. Self-pairs are excluded in both sparse
 and overflow evaluations, with or without chemical typing. No contact is lost at capacity.
 Both halves use the same sort-based spatial cell-list primitive. Normal-density build time is `O(B log B + L log B)`
-for moving ligand/polymer atoms `L` against fixed background `B`, and `O(N log N)` for
+for moving ligand atoms `L` against fixed background `B`, and `O(N log N)` for
 active-active atoms; energy evaluation is `O(L * max_neighbors)` / `O(N * max_neighbors)`.
 Cell buckets are fully traversed and hash collisions are verified, so a collapsed structure
 loses no candidates; it degrades to `O(LB)` / `O(N^2)` time in that worst case without
@@ -684,16 +586,16 @@ materializing a dense distance matrix.
 
 ### Custom restraints (the extension point — `rgi_toolkit/custom/`)
 
-Beyond the nine built-ins, a user can define an **original** restraint as a backend-agnostic
+Beyond the seven built-ins, a user can define an **original** restraint as a backend-agnostic
 energy `energy(ctx) -> scalar`. Two authoring paths, ONE mechanism:
 - **config (expression DSL)**: a `custom_restraints_config` entry with an `energy` formula string
   over a shared vocabulary + named `selections` (e.g. `"(distance(A,B) - distance(C,D))**2"`).
   A selection value may be reference-backed as `refN and <selection>` with an entry-local
   `refs.refN` definition; the same geometry vocabulary consumes it (`distance`/`angle`/`dihedral`/`improper`/`chiral`/
-  `centroid`/`rg`/`norm`/`dot`/`coords`/`kabsch`/`rmsd`/`plane` + penalties + math incl.
+  `centroid`/`rg`/`norm`/`dot`/`coords`/`kabsch`/`rmsd` + penalties + math incl.
   periodicity-safe `wrap`; full table in `docs/config.md`). External-reference RMSD is `rmsd(A,B)`
-  (prediction A, reference-backed B); rigid superposition is `kabsch(A,B)`; best-fit-plane flatness is
-  `plane(A)` (own plane) / `plane(A,B)` (A into B's plane, either argument reference-backable).
+  (prediction A, reference-backed B); rigid superposition is `kabsch(A,B)`. `plane()` is not
+  part of v0.6.0: the DSL parser and `ctx.plane` raise the develop-branch message.
   (There is no `ref(sel,r)` function — reference-backing is the `refN and <selection>` string form.)
   Branching is `where(cond, a, b)` **or** the conditional expression `a if cond else b` (`dsl.py`
   lowers `ast.IfExp` to `ctx.where`, and `and`/`or`/`not` to `&`/`|`/negation) — **elementwise, never
@@ -723,16 +625,14 @@ the solver-run condition / `max_start_sigma()`.
 Non-obvious invariants: custom and built-in energies use ordinary centroid derivatives,
 so autodiff grad == numpy-FD while every prediction selection is free. `move` pins unlisted
 selection blocks with stop-gradient, so pinned cases use torch-vs-jax grad parity instead. The same
-exception applies to the three primitives that stop-gradient part of their maths — `kabsch`/`rmsd`
-(rotation) and `plane` (normal, via the smallest-eigenvalue eigenvector from `ops.eigh`): a formula using them is
-compared torch-vs-jax, not against a numpy FD. In `plane(A,B)` only the normal is fixed — the plane's
-CENTRE still carries gradient, so a free `B` is pulled toward `A` unless `move` pins it.
+exception applies to the two primitives that stop-gradient part of their maths — `kabsch`/`rmsd`
+(rotation): a formula using them is compared torch-vs-jax, not against a numpy FD.
 The closure must reduce to a **scalar** (`ops.sum` over batch dims) or `jax.value_and_grad` rejects it.
 Selections resolve at setup via a **resolve pass** (run the energy with `ResolveContext`). On CUDA a
 custom restraint does NOT force the CG to eager: `gpu_cg`'s artifact is module-global and cannot see
 spec-specific closures, so `torch_optim._get_custom_cvg(mode, active_terms)` compiles a **per-optimizer** energy that
 wraps the SAME `_torch_cg_gpu._ENERGY_BY_MODE[mode]` base and adds only active custom closures —
-so the two dynamic VdW terms (fixed background `mode&1`, active-active polymer `mode&2`) stay inside
+so the two dynamic VdW terms (fixed background `mode&1`, active-active `mode&2`) stay inside
 the compiled graph instead of dropping the whole CG to eager. Cost of the per-optimizer artifact: one
 compile per structure, VdW mode and active custom subset, vs `gpu_cg`'s process-wide reuse.
 JAX uses `lax.cond` for custom gates; zero-weight closures are omitted. Disabled formulas
@@ -741,33 +641,6 @@ compile failure still degrades to the eager CG, which sums the identical terms. 
 rgi_toolkit` loads NumPy and RDKit; torch/jax are loaded per backend by `get_ops`. Harness:
 `tests/test_custom.py` + `tests/test_custom_move.py` (both paths × 3-backend energy/grad
 parity + move pinning + jax-scan + torch minimize + DSL safety). Full config surface: `docs/config.md`.
-
-### Base-pair restraints (nucleic-acid Watson-Crick — a config-time macro)
-
-`base_pair_restraints_config` (`base_pair_restr_data.py`, `BasePairData`) is **NOT a new
-energy term** — it is a **config-time macro** (mirroring servalcat/Refmac) that EXPANDS each
-named nucleotide pair into the existing primitives: one **distance** restraint per WC hydrogen
-bond (donor/acceptor atoms + ideal length looked up from a built-in `_WC_ATOMS` table:
-G·C / A·T / A·U, plus a G·U wobble that is **opt-in via `pair: GU`**, never auto-detected), plus
-(optionally, `coplanar: true` default) one best-fit **plane** restraint over both bases so the
-pair stays coplanar. So it reuses the distance + plane energy terms → all backends + parity for
-free. Base identity auto-detects from each residue's `resname` (DNA `D`-prefix stripped); pairs
-are **user-specified only** (coordinates are noise at high sigma). Expansion happens in
-`combined.py` (`bp.resolve_sites(adapter)` → a pre-resolved `DistanceData` list merged into the
-distance list + a pre-resolved `PlaneRestraintData` merged into the plane list; both are LOCAL
-merges, never in-place on the config, or a config-less re-`setup()` would duplicate them).
-Fields: `residue1`/`residue2` (each must resolve to
-EXACTLY one residue, else raises), `pair`, `coplanar`, `target` (scalar→harmonic, `[low,high]`→
-flat-bottomed, default `(2.7, 3.1)` Å), `weight`, `move` (0/1/2 — `1` docks residue1 onto a fixed
-residue2), and the gate window `start_sigma`/`stop_sigma` XOR `start_step`/`stop_step` (applies to
-BOTH the H-bond distances AND the coplanarity plane, since the plane is now a standalone
-`plane_restraints_config` restraint with its own per-entry gate — it used to ride the shared
-conformer gate, so `stop_sigma` released the H-bonds but not the coplanarity; `move` likewise now
-pins the other base in the plane fit). `coplanar_slack` maps onto the shared four types:
-`0` → `harmonic{target_plane: 0}`, `>0` → `flat-bottomed2{target_plane2: slack}` — numerically
-identical to the old one-sided `max(0, rms - slack)`. Verbose setup logs a
-SEPARATE line `base_pair=P pairs -> H h-bonds + C coplanar groups` (the generated restraints also
-show up in the `distances=` / `n_group_plane=` counts). Full field surface: `docs/config.md`.
 
 ### Key design points
 

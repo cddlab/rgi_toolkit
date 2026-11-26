@@ -15,7 +15,7 @@ def _path(value, base, label):
 
 
 def _resources(value, base):
-    """Copy a file's value, anchoring only known structure/dictionary paths."""
+    """Copy a file's value, anchoring only known structure paths."""
     if isinstance(value, (list, tuple)):
         return [_resources(item, base) for item in value]
     if not isinstance(value, dict):
@@ -24,11 +24,6 @@ def _resources(value, base):
     for key in ("ref_pdb", "ref_cif"):
         if isinstance(result.get(key), str):
             result[key] = str(_path(result[key], base, key))
-    library = result.get("monomer_library")
-    if isinstance(library, str):
-        result["monomer_library"] = str(_path(library, base, "monomer_library"))
-    elif isinstance(library, dict) and isinstance(library.get("path"), str):
-        library["path"] = str(_path(library["path"], base, "monomer_library.path"))
     return result
 
 

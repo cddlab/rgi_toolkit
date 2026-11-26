@@ -16,19 +16,19 @@ description: >-
 Diffusion structure predictors denoise atom coordinates over many steps. RGI
 injects a short gradient-based minimization at each step — right after the model
 produces `positions_denoised`, before the Euler update — that nudges atoms to
-satisfy user restraints. Six types:
+satisfy user restraints. Seven built-in types:
 
 - **distance**: the centroid distance between two atom groups, pulled toward a
   target (harmonic / flat-bottomed / lower- / upper-bound).
 - **angle** / **dihedral**: the angle (3 groups) / dihedral (4 groups) of the
   groups' centroids toward a target in degrees — the angular analogue of distance.
+- **improper** / **chiral**: the ordered improper angle / signed volume of four
+  group centroids.
 - **conformer**: a ligand's bond lengths, bond angles, chiral volumes, cis/trans
-  torsions, best-fit-plane flatness of rings + sp2 groups (**plane**, opt-in), and non-bonded clashes
+  torsions, optional sp2-sp2 single-bond torsions (**torsion**), and non-bonded clashes
   (**VdW**) pulled toward an ideal RDKit geometry (keeps the ligand chemically sensible
-  while the pocket forms).
+  while the pocket forms). Conformer restraints apply to ligands only.
 - **RMSD**: a group's Kabsch-superposed RMSD toward a reference structure (PDB or mmCIF).
-- **base_pair**: a config-time macro pinning two nucleotides into Watson-Crick geometry
-  (expands to WC H-bond distances + an optional coplanarity plane — no new energy term).
 
 These are flat-bottomed squared penalties minimized on GPU (or CPU). The energy
 maths is identical across the torch and jax backends (with a numpy energy
@@ -148,7 +148,7 @@ inside the scan. See `references/lifecycle-and-hooks.md`.
 
 The tool's input (YAML/JSON) already carries a `restraints_config` dict; route
 it unchanged into `setup(config=...)`. Its schema (distance / angle / dihedral /
-conformer / RMSD / base_pair / custom restraints + start_sigma/stop_sigma +
+improper / chiral / conformer / RMSD / custom restraints + start_sigma/stop_sigma +
 gpu/method/max_iter) is parsed by
 `rgi_toolkit.config.RestraintsConfig.from_dict`, shared across all tools. **Do not
 define restraint types, parse the config, resolve atoms, or add a new CLI flag
@@ -216,16 +216,14 @@ the setup spec counts (13); undeclared deps / CPU torch builds (14).
 - **CPU**: run rgi_toolkit' `tests/test_backend_parity.py` — confirms numpy/torch/
   jax agree on energy and gradient, so whichever backend the tool uses is sound.
 - **GPU (real device, usually via the tool's batch/sbatch harness)**:
-  - **first, read the `setup` spec counts** (`built spec: bonds=.. angles=..
-    chirals=.. plane=.. cistrans=.. torsion=.. distances=.. rmsd=.. group_angle=..
-    group_dihedral=.. vdw=..`) and confirm the count is non-zero for every
-    restraint type you requested — a type that built 0 restraints reports a perfect
-    `finalize` energy of `0.00000`, so near-zero energy alone does NOT prove a
-    restraint is working (pitfall 13). (`base_pair` is a macro, so it is NOT a field
-    in that string — it logs a SEPARATE `base_pair=P pairs -> H h-bonds + C coplanar
-    groups` line and also feeds the `distances=` / `plane=` counts;)
+  - **first, read the `setup` spec counts** (`built spec: n_active=.. bonds=.. angles=..
+    chirals=.. cistrans=.. torsion=.. distances=.. rmsd=.. group_angle=..
+    group_dihedral=.. group_improper=.. group_chiral=.. vdw=.. custom=..`) and confirm
+    the count is non-zero for every restraint type you requested — a type that built 0
+    restraints reports a perfect `finalize` energy of `0.00000`, so near-zero energy
+    alone does NOT prove a restraint is working (pitfall 13).
   - distance: the predicted structure's centroid distance reaches the target;
-  - conformer: spec counts non-zero AND `finalize` bond/angle/chiral/plane/cistrans/torsion
+  - conformer: spec counts non-zero AND `finalize` bond/angle/chiral/cistrans/torsion
     energies are small, or the ligand RMSD differs between restraint-on and restraint-off runs;
   - batch: put two structures with *different* configs in one run and confirm
     each uses its own (the decisive test that there is no cross-contamination).

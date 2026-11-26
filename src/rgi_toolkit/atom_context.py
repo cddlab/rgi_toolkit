@@ -19,8 +19,8 @@ class AtomRecord:
     name: str | None = None
     mol_type: str | None = None  # Normalized protein/dna/rna/ligand; None for unknown.
     resname: str | None = None  # Optional residue/CCD code for sequence alignment.
-    # Per-chain opt-in propagated from the sequence input. Polymer conformer geometry
-    # is built only for records whose chain sets this flag.
+    # Per-chain opt-in propagated from the sequence input. Conformer restraints apply
+    # to ligands only; setup rejects the flag on protein/DNA/RNA records.
     conformer_restraints: bool = False
 
 
@@ -66,7 +66,7 @@ class LigandConf:
     # inputs this retains the original @/@@ and E/Z annotations even when a tool
     # rebuilds ``mol`` from reference coordinates. It supports stereochemistry
     # validation/recovery and covalent topology for VdW and added sp2 torsions.
-    # Bond/angle/plane target extraction still uses ``mol``. None uses the coordinate
+    # Bond/angle target extraction still uses ``mol``. None uses the coordinate
     # molecule as the chemical-graph fallback.
     stereo_mol: "Chem.Mol | None" = None
 
@@ -107,10 +107,6 @@ class ConformerAdapter(Protocol):
 
     def get_elements(self) -> "np.ndarray":
         """(num_atoms,) atomic numbers; 0 marks padding. Used for VdW radii."""
-        ...
-
-    def get_reference_positions(self) -> "np.ndarray":
-        """(num_atoms, 3) residue-local ideal coordinates for polymer geometry."""
         ...
 
     def iter_ligand_confs(self) -> Iterator[LigandConf]:

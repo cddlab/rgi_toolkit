@@ -69,7 +69,7 @@ def test_five_types_repeated_entries_and_conformer_defaults():
     assert len(result["rmsd_restraints_config"]) == 2
     assert len(result["angle_restraints_config"]) == 1
     assert len(result["custom_restraints_config"]) == 1
-    assert result["conformer_restraints_config"]["plane"]["weight"] == 0
+    assert "plane" not in result["conformer_restraints_config"]
     assert result["conformer_restraints_config"]["torsion"]["weight"] == 0
     assert result["conformer_restraints_config"]["bond"]["weight"] == 1
     assert result["conformer_restraints_config"]["vdw"]["mode"] == "intermolecular"
@@ -139,7 +139,11 @@ def test_file_to_form_preserves_reference_paths_and_whole_structure_rmsd(tmp_pat
 def test_yaml_supports_other_toolkit_sections_and_import_keeps_them():
     editor = RestraintEditor()
     editor.mode.value = "YAML/JSON"
-    editor.config_text.value = "plane_restraints_config: [{atom_selection1: chain A, harmonic: {target_plane: 0}}]"
+    editor.config_text.value = (
+        "improper_restraints_config: [{atom_selection1: chain A, "
+        "atom_selection2: chain B, atom_selection3: chain C, "
+        "atom_selection4: chain D, harmonic: {target_improper: 0}}]"
+    )
     before = editor.get_config()
     editor.import_button.click()
     assert editor.get_config() == before

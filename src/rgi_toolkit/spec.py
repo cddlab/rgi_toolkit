@@ -87,27 +87,6 @@ class ChiralArrays:
 
 
 @dataclass
-class PlaneArrays:
-    """Best-fit-plane restraints over arbitrary-size planar atom GROUPS (padded).
-
-    Servalcat-style: each row is a set of atoms the reference conformer holds
-    coplanar (an aromatic / conjugated ring, or a non-ring sp2 functional group =
-    an sp2 centre with its heavy neighbours). The energy is the group's out-of-plane
-    RMS deviation from its own best-fit plane (target 0 = planar). Variable group
-    size ``A`` is encoded by ``grp_mask`` (padding columns zeroed), the same layout as
-    ``DistanceArrays``' groups. The backend ``plane_energy`` leaf builds each group's
-    masked centroid + covariance, takes the smallest-eigenvalue plane normal
-    (stop-gradient, like ``rmsd_energy``'s Kabsch rotation) and penalises the residual.
-    """
-
-    idx: np.ndarray  # (n_plane, max_atoms) int local indices
-    grp_mask: np.ndarray  # (n_plane, max_atoms) float {0,1}: 1 = real atom, 0 = padding
-    slack: np.ndarray  # (n_plane,) Angstrom flat-bottom tolerance (0 = pure harmonic)
-    weight: np.ndarray  # (n_plane,)
-    mask: np.ndarray  # (n_plane,) float {0,1}: 1 = valid restraint, 0 = padding
-
-
-@dataclass
 class TorsionArrays:
     """Periodic flat-bottomed dihedral restraints (padded), ordered i-j-k-l.
 
@@ -267,7 +246,7 @@ def check_active_vdw_int32_safe(n_active: int) -> None:
     """
     if n_active * n_active > _ACTIVE_VDW_INT32_MAX:
         raise ValueError(
-            "active-active VdW (polymer conformer) supports at most ~46340 active "
+            "active-active VdW supports at most ~46340 active "
             f"atoms under the JAX int32 pair-code encoding; got n_active={n_active}. "
             "Reduce the restrained polymer selection to run this under AF3/JAX (the "
             "torch tools are unaffected)."
@@ -449,46 +428,6 @@ class GroupChiralArrays:
 
 
 @dataclass
-class GroupPlaneArrays:
-    """Standalone best-fit-plane restraints over selection-resolved atom groups (padded).
-
-    The measured quantity is identical to ``PlaneArrays`` (the group's out-of-plane RMS
-    deviation from its own best-fit plane, smallest-eigenvalue normal, stop-gradient), but
-    this is the ``plane_restraints_config`` term rather than a conformer sub-term, so:
-
-      * the penalty mirrors the distance restraint's four ``geom_type`` codes with
-        ``target1``/``target2`` in ANGSTROM (``PlaneArrays`` has only a one-sided
-        ``slack``), and
-      * the gate is PER ENTRY (``stop_sigma <= sigma <= start_sigma`` ANDed with the step
-        window) instead of the shared conformer gate.
-
-    One entry may pool SEVERAL selection groups into one plane (a shared best-fit plane,
-    e.g. two stacked nucleobases), so ``free`` — the ``move`` mask — is per-ATOM here
-    rather than per-group as in ``GroupAngleArrays``: the number of groups varies per
-    entry, and the energy only ever sees the pooled atom list. A pinned atom keeps its
-    value in the plane fit but is stop-gradient'd, so the CG does not move it for this
-    restraint. ``idx`` holds local indices into active_sites; padding columns are
-    neutralised by ``grp_mask``.
-    """
-
-    idx: np.ndarray  # (n_grp_plane, max_atoms) int local indices
-    grp_mask: np.ndarray  # (n_grp_plane, max_atoms) float {0,1}: 1 = real, 0 = padding
-    free: np.ndarray  # (n_grp_plane, max_atoms) {0,1}: 1 = atom free to move
-    target1: (
-        np.ndarray
-    )  # (n_grp_plane,) Angstrom; harmonic target / flat-bottomed lower
-    target2: np.ndarray  # (n_grp_plane,) Angstrom; flat-bottomed upper (0 if unused)
-    geom_type: np.ndarray  # (n_grp_plane,) int code (DIST_* : 0=harmonic..3=upper)
-    weight: np.ndarray  # (n_grp_plane,)
-    mask: np.ndarray  # (n_grp_plane,) float {0,1}: 1 = valid restraint, 0 = padding
-    start_sigma: np.ndarray  # (n_grp_plane,) per-restraint; active when sigma<=start
-    stop_sigma: np.ndarray  # (n_grp_plane,) released when sigma<stop_sigma (-1=never)
-    # per-restraint STEP window (ANDed with the sigma window); -inf/+inf = always.
-    start_step: np.ndarray  # (n_grp_plane,) step-window lower bound
-    stop_step: np.ndarray  # (n_grp_plane,) step-window upper bound
-
-
-@dataclass
 class RestraintSpec:
     """Backend-agnostic restraint definition.
 
@@ -501,9 +440,6 @@ class RestraintSpec:
     bond: BondArrays | None = None
     angle: AngleArrays | None = None
     chiral: ChiralArrays | None = None
-    # best-fit-plane restraints over planar atom groups (aromatic/conjugated rings +
-    # non-ring sp2 groups); out-of-plane RMS deviation, target 0 (see PlaneArrays).
-    plane: PlaneArrays | None = None
     cistrans: CisTransArrays | None = None
     vdw: VdwArrays | None = None
     vdw_config: VdwConfig | None = None
@@ -518,10 +454,6 @@ class RestraintSpec:
     group_angle: GroupAngleArrays | None = None
     group_dihedral: GroupDihedralArrays | None = None
     group_improper: GroupImproperArrays | None = None
-    # standalone best-fit-plane restraints over selection-resolved groups
-    # (plane_restraints_config) — same measured quantity as `plane` above but with the four
-    # distance-style types and a per-entry gate (see GroupPlaneArrays).
-    group_plane: GroupPlaneArrays | None = None
     # Shared conformer start_sigma. Hand-built specs default off; build_spec
     # explicitly supplies the user-facing +inf default.
     conf_start_sigma: float = -1.0
@@ -574,10 +506,6 @@ class RestraintSpec:
     def has_group_improper(self) -> bool:
         """Return whether a group-centroid improper restraint is active."""
         return self.has_array_term("group_improper")
-
-    def has_group_plane(self) -> bool:
-        """Return whether a standalone best-fit-plane restraint is active."""
-        return self.has_array_term("group_plane")
 
     def has_group_chiral(self) -> bool:
         """Return whether a group-centroid chiral restraint is active."""

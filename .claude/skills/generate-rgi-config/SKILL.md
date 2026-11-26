@@ -22,8 +22,7 @@ before they spend a GPU run on it**. The engine (`rgi_toolkit`) does all the mat
 only write config.
 
 RGI nudges the atoms during diffusion sampling so the final structure satisfies the
-restraints. There are **eight direct built-in restraint types**, a base-pair macro, and a
-custom one:
+restraints. There are **seven built-in restraint types** and a custom one:
 
 | the user wants to… | restraint type | block |
 |---|---|---|
@@ -31,10 +30,8 @@ custom one:
 | set the angle / twist between three / four parts | **angle** / **dihedral** | `angle_` / `dihedral_restraints_config` |
 | restrain an improper angle between four groups | **improper** | `improper_restraints_config` |
 | set the signed volume or handedness of four atom groups | **chiral** | `chiral_restraints_config` |
-| keep a group flat, or two groups coplanar / stacked | **plane** | `plane_restraints_config` |
 | keep a ligand at a chemically sensible shape | **conformer** | `conformer_restraints_config` |
 | pull a region onto a reference structure (PDB/mmCIF) | **RMSD** | `rmsd_restraints_config` |
-| pair two nucleotides in Watson–Crick geometry | **base-pair macro** | `base_pair_restraints_config` |
 | anything else, as a math formula | **custom** | `custom_restraints_config` |
 
 Full mapping + worked phrasings: **`references/restraint-recipes.md`** (read it when you
@@ -64,7 +61,7 @@ selection with `chain A` because `resid` numbering restarts on every chain, so a
 
 If the user hasn't said, ask. The tool decides three things that are **easy to get wrong**
 — file format, where the `restraints_config` sits, and how a ligand opts into conformer
-restraints. OpenDDE can also opt polymer entities in. The per-tool table is in
+restraints. The per-tool table is in
 **`references/tools.md`**; the essentials:
 
 - **boltz / protenix / OpenDDE / alphafold3 / openfold-3** — the config is **nested under a
@@ -111,29 +108,21 @@ silent failures:
 - **Weight**: default `1.0` is right for almost everything. For a single distance restraint
   `weight` is a *no-op* (it reaches the target exactly regardless) — don't present it as a
   strength knob there. See `docs/config.md` for the exact semantics.
-- **Polymer dictionary geometry**: `conformer_restraints_config.monomer_library: true`
-  acquires and caches the public CCP4 library when setup needs it. Use a path for an existing
-  snapshot; `{on_missing: error}` requests the automatic cache with strict coverage. Keep
-  the entity opt-in explicit. An empty conformer block enables bond/angle/chiral/cistrans/vdw
-  at weight 1; plane and torsion require an explicit positive weight. The cistrans term
-  retains ligand E/Z; general chi/omega/sp2 restraints belong to `torsion` (default 0).
-  Dictionary bond/angle/chiral/plane and
-  chi/omega/sp2 torsions use ESD-based inverse-variance weights when `use_esd: true`,
-  with default slack zero. ESD is relative strength, not a tolerance band. Do not copy ESD into `slack`;
-  consult `docs/config.md` for units, peptide state selection and offline cache behavior.
-- **Without a dictionary**: ESD normalization is opt-in for all conformer terms.
-  Reference bond/angle use approximate 0.02 A / 3-degree ESDs; chiral ESDs propagate
-  those uncertainties, plane uses 0.02 A and ligand E/Z uses 5 degrees. Built-in link
-  ESDs enter weights when enabled, not slack. Protein chi/omega and acyclic sp2 torsions use documented
-  RDKit-based approximations; omitting `monomer_library` never acquires a dictionary.
-  VdW uses chemical contact rules and ESD 0.2 A (dummy atoms 0.3 A), with `scale` default
-  0.775. Read `docs/config.md` before comparing energies with older unnormalized runs.
+- **Ligand conformer terms**: an empty conformer block enables bond/angle/chiral/cistrans/vdw
+  at weight 1. `torsion` (ligand torsions about acyclic sp2-sp2 single bonds, period 2)
+  requires an explicit positive weight. Conformer restraints apply to ligands only; an
+  opt-in on a protein/DNA/RNA chain raises at setup. VdW uses RDKit elemental radii with
+  `scale` default 0.775.
+- **Not in v0.6.0**: `plane_restraints_config`, `base_pair_restraints_config`, the conformer
+  `plane` and `monomer_library` keys, and the custom `plane()` function raise an error
+  stating that they are experimental features on the `develop` branch. Do not write them.
 - **ESD switch**: `conformer_restraints_config.use_esd` is a boolean, default `false`.
-  Set `true` when requested to apply ESD normalization to all seven conformer
-  terms, including dictionary/approximate torsions and every VdW path. Keep targets,
-  user weights, slack, topology and the plane atom-count factor unchanged. Standalone
-  and custom restraints are unaffected. The resulting raw energies have a different
-  scale; compare geometric deviations, not just the two total energy values.
+  Set `true` when requested to apply inverse-variance weights to all six conformer
+  terms, using approximate reference ESDs (bond 0.02 A, angle 3 degrees, propagated chiral,
+  E/Z and torsion 5 degrees, VdW 0.2 A). ESD is relative strength, not a tolerance band;
+  do not copy ESD into `slack`. Targets, user weights, slack and topology are unchanged,
+  and standalone and custom restraints are unaffected. The resulting raw energies have a
+  different scale; compare geometric deviations, not just the two total energy values.
 
 ### 5. Write the config in the right place
 
@@ -154,15 +143,15 @@ The validator resolves the same files as inference. Read `docs/config.md` under
 
 ### 6. CONFORMER OPT-IN — the #1 silent no-op
 
-A `conformer_restraints_config` block does **nothing** unless the intended sequence entity is
+A `conformer_restraints_config` block does **nothing** unless the intended ligand is
 *also* flagged to opt in. This flag lives **outside** the config block and its placement differs
 per tool:
 
-| tool | how the entity opts in |
+| tool | how a ligand opts in |
 |---|---|
 | boltz / protenix / alphafold3 / openfold-3 | `conformer_restraints: true` on the ligand object |
-| OpenDDE | `conformer_restraints: true` on the sequence entity |
-| chai-lab | a `conformer_restraints: {<chain_id>: true}` map in the sidecar |
+| OpenDDE | `conformer_restraints: true` on the ligand entity |
+| chai-lab | a `conformer_restraints: {<ligand_chain_id>: true}` map in the sidecar |
 | esmfold2 | `conformer_restraints=True` on the `LigandInput` |
 
 If you write a conformer block, you **must** also write the matching opt-in, or the run
@@ -201,7 +190,7 @@ plainly what validation does **not** prove:
 - [ ] Every protein selection is qualified with `chain ...`.
 - [ ] Angles/dihedrals in **degrees**; distances/RMSD in **Å**.
 - [ ] Chiral volume in **Å³**, centered on selection 1; custom `chiral(A,B,C,D)` uses the same units.
-- [ ] If a conformer block exists, the intended sequence entity has its opt-in flag.
+- [ ] If a conformer block exists, each intended ligand has its opt-in flag.
 - [ ] `verbose: true` is set (so the user can confirm the spec counts at run time).
 - [ ] The validator passes.
 - [ ] You told the user the run command and the "validation ≠ correct selection" caveat.

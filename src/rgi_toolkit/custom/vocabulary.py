@@ -18,7 +18,6 @@ GEOMETRY = (
     "coords",
     "kabsch",
     "rmsd",
-    "plane",
 )
 
 
@@ -82,17 +81,6 @@ def kabsch(ops, block_a, block_b):
 def rmsd(ops, block_a, ref_block):
     """Kabsch-superposed RMSD to a constant, row-aligned reference block."""
     return G.aligned_rmsd(ops, block_a, ref_block)
-
-
-def _plane_normal(ops, block):
-    """Stop-gradient best-fit-plane normal of a coordinate block."""
-    center = centroid(ops, block)
-    return G.plane_normal(ops, block - center[..., None, :])
-
-
-def plane(ops, block, plane_block=None):
-    """RMS deviation from the block's own or another block's best-fit plane."""
-    return G.plane_rms(ops, block, reference=plane_block)
 
 
 def superpose_ref(ops, ref_block, fit_ref, prediction_fit):

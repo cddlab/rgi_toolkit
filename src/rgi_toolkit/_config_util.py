@@ -35,17 +35,23 @@ def finite_float(value, label: str) -> float:
     return parsed
 
 
+def removed_feature_error(key: str, context: str = "") -> ValueError:
+    """Error for configuration keys that are outside the v0.6.0 release."""
+    return ValueError(
+        f"`{key}`{context} is not part of RGI-Toolkit v0.6.0; it is available as an "
+        "experimental feature on the develop branch."
+    )
+
+
 def conformer_weight(config: dict | None, key: str) -> float:
-    """Five default-on terms; plane and torsion require a positive weight.
+    """Five default-on terms; torsion requires a positive weight.
 
     None disables the entire conformer layer; an empty mapping enables defaults.
     An explicit null weight disables one term, as does any nonpositive value.
     """
     if config is None:
         return 0.0
-    weight = (config.get(key) or {}).get(
-        "weight", 0.0 if key in ("plane", "torsion") else 1.0
-    )
+    weight = (config.get(key) or {}).get("weight", 0.0 if key == "torsion" else 1.0)
     return 0.0 if weight is None else float(weight)
 
 

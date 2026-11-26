@@ -703,7 +703,7 @@ def test_shared_preparation_repairs_native_stereo(
 
     monkeypatch.setattr(featurizer, "ff_relax", capture(featurizer.ff_relax))
     monkeypatch.setattr(featurizer, "repair_stereo", capture(featurizer.repair_stereo))
-    _, _, chirals, cistrans, _ = featurizer._extract_conformer(
+    _, _, chirals, cistrans = featurizer._extract_conformer(
         [ligand], force_field=force_field
     )
 

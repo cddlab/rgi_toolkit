@@ -122,7 +122,7 @@ def test_builtin_and_custom_geometry_paths_match_numpy():
     )
 
 
-def test_builtin_and_custom_plane_and_rmsd_paths_match_numpy():
+def test_builtin_and_custom_rmsd_paths_match_numpy():
     ops = get_ops("numpy")
     moving = np.array(
         [
@@ -145,12 +145,6 @@ def test_builtin_and_custom_plane_and_rmsd_paths_match_numpy():
     one = np.ones(1)
     idx = np.arange(4).reshape(1, 4)
     atom_mask = np.ones((1, 4))
-
-    plane_builtin = numpy_energy.plane_energy(
-        moving, idx, atom_mask, np.zeros(1), one, one
-    )
-    plane_custom = V.plane(ops, moving) ** 2
-    assert _scalar(plane_builtin) == pytest.approx(_scalar(plane_custom), abs=1e-12)
 
     rmsd_builtin = numpy_energy.rmsd_energy(
         moving,

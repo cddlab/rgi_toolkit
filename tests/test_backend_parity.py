@@ -12,7 +12,6 @@ import pytest
 
 from rgi_toolkit.energy import numpy_energy
 from rgi_toolkit.spec import (
-    DIST_TYPE_CODES,
     AngleArrays,
     BondArrays,
     ChiralArrays,
@@ -20,8 +19,6 @@ from rgi_toolkit.spec import (
     DistanceArrays,
     GroupAngleArrays,
     GroupDihedralArrays,
-    GroupPlaneArrays,
-    PlaneArrays,
     RestraintSpec,
     TorsionArrays,
     VdwArrays,
@@ -32,7 +29,6 @@ N_ACTIVE = 12
 
 def _make_spec(
     include_groups: bool = True,
-    include_plane: bool = True,
     include_distance: bool = True,
 ) -> RestraintSpec:
     """A small spec exercising every restraint type with non-zero energy.
@@ -41,12 +37,7 @@ def _make_spec(
     torch-vs-jax CG-convergence test opts out (``include_groups=False``) so its
     calibrated tolerance keeps its original group-free landscape — the periodic group
     dihedral makes the two backends' CG minima diverge a touch more than that tolerance
-    (group CG convergence is covered directly in test_optim.py). ``include_plane``
-    (default on) adds BOTH plane terms — the conformer ``plane`` and the standalone
-    ``group_plane`` (plane_restraints_config); like the group/rmsd terms their plane normal
-    is stop-gradient'd, so their gradient does NOT match a numpy finite-difference — the
-    numpy-FD grad test opts out and their grad parity is checked torch-vs-jax
-    (test_plane_grad_parity_torch_jax / test_group_plane_grad_parity_torch_jax)."""
+    (group CG convergence is covered directly in test_optim.py)."""
     bond = BondArrays(
         idx=np.array([[0, 1], [2, 3], [4, 5]], dtype=np.int64),
         r0=np.array([1.0, 1.5, 1.2]),
@@ -68,68 +59,6 @@ def _make_spec(
         slack=np.array([0.0, 0.0]),
         weight=np.array([0.1, 0.1]),
         mask=np.array([1.0, 1.0]),
-    )
-    # Plane rows cover a full five-atom group, a four-atom padded group, and
-    # a masked-out restraint. Random coordinates give nonzero energy.
-    plane = (
-        None
-        if not include_plane
-        else PlaneArrays(
-            idx=np.array(
-                [[0, 1, 2, 3, 4], [5, 6, 7, 8, 0], [8, 9, 10, 11, 0]], dtype=np.int64
-            ),
-            grp_mask=np.array(
-                [
-                    [1.0, 1.0, 1.0, 1.0, 1.0],
-                    [1.0, 1.0, 1.0, 1.0, 0.0],
-                    [1.0, 1.0, 1.0, 1.0, 0.0],
-                ]
-            ),
-            slack=np.array([0.0, 0.05, 0.0]),
-            weight=np.array([0.1, 0.1, 0.1]),
-            mask=np.array([1.0, 1.0, 0.0]),
-        )
-    )
-    # Standalone planes additionally exercise per-atom move masks, restraint types
-    # and per-entry gates. Include a pinned atom, padding and a masked-out row.
-    group_plane = (
-        None
-        if not include_plane
-        else GroupPlaneArrays(
-            idx=np.array(
-                [[0, 1, 2, 3, 4], [5, 6, 7, 8, 0], [8, 9, 10, 11, 0]], dtype=np.int64
-            ),
-            grp_mask=np.array(
-                [
-                    [1.0, 1.0, 1.0, 1.0, 1.0],
-                    [1.0, 1.0, 1.0, 1.0, 0.0],
-                    [1.0, 1.0, 1.0, 1.0, 0.0],
-                ]
-            ),
-            free=np.array(
-                [
-                    [1.0, 1.0, 1.0, 1.0, 0.0],  # last atom pinned (move)
-                    [1.0, 1.0, 1.0, 1.0, 0.0],
-                    [1.0, 1.0, 1.0, 1.0, 0.0],
-                ]
-            ),
-            target1=np.array([0.0, 0.0, 0.0]),
-            target2=np.array([0.0, 0.05, 0.0]),
-            geom_type=np.array(
-                [
-                    DIST_TYPE_CODES["harmonic"],
-                    DIST_TYPE_CODES["flat-bottomed2"],
-                    DIST_TYPE_CODES["harmonic"],
-                ],
-                dtype=np.int64,
-            ),
-            weight=np.array([0.1, 0.1, 0.1]),
-            mask=np.array([1.0, 1.0, 0.0]),
-            start_sigma=np.array([10.0, 10.0, 10.0]),
-            stop_sigma=np.array([-1.0, -1.0, -1.0]),
-            start_step=np.array([-np.inf, -np.inf, -np.inf]),
-            stop_step=np.array([np.inf, np.inf, np.inf]),
-        )
     )
     # non-trivial phi0 so the random positions violate the torsion (energy > 0);
     # second entry is masked-out padding (mask=0) to exercise the padding path.
@@ -222,7 +151,6 @@ def _make_spec(
         bond=bond,
         angle=angle,
         chiral=chiral,
-        plane=plane,
         cistrans=cistrans,
         torsion=TorsionArrays(
             idx=np.array([[8, 9, 10, 11], [1, 3, 5, 7]], dtype=np.int64),
@@ -236,7 +164,6 @@ def _make_spec(
         distance=distance if include_distance else None,
         group_angle=group_angle,
         group_dihedral=group_dihedral,
-        group_plane=group_plane,
         conf_start_sigma=10.0,  # conformer terms active when sigma <= 10
     )
 
@@ -298,7 +225,7 @@ def test_grad_parity():
     from rgi_toolkit.energy import jax_energy, torch_energy
 
     # Centroid gradients are ordinary mean derivatives and must match finite differences.
-    spec = _make_spec(include_groups=True, include_distance=True, include_plane=False)
+    spec = _make_spec(include_groups=True, include_distance=True)
     pos = _positions()
 
     prep_np = numpy_energy.prepare_spec(spec)
@@ -534,118 +461,6 @@ def test_distance_grad_parity_torch_jax():
     np.testing.assert_allclose(g_t, g_fd, atol=1e-6, rtol=1e-5)
 
 
-def test_plane_grad_parity_torch_jax():
-    """plane stop-gradients its best-fit-plane normal (like rmsd/group), so its autodiff
-    gradient does NOT match a numpy finite-difference of the true energy — but the energy
-    VALUE agrees across numpy/torch/jax (the detached normal is value-preserving) and the
-    autodiff GRADIENT agrees torch-vs-jax (what the CG optimizers rely on)."""
-    torch = pytest.importorskip("torch")
-    jax = pytest.importorskip("jax")
-    jax.config.update("jax_enable_x64", True)
-    import jax.numpy as jnp
-
-    from rgi_toolkit.energy import jax_energy, torch_energy
-
-    # two nearly-planar groups (mostly z=0 with small out-of-plane lifts) so each group's
-    # smallest-eigenvalue normal is well-separated (stable) yet the energy is non-zero: a
-    # 5-atom group and a 4-atom group padded to width 5.
-    pos = np.array(
-        [
-            [0, 0, 0.0],
-            [1, 0, 0],
-            [0, 1, 0],
-            [1, 1, 0.3],
-            [0.5, 0.5, 0.2],
-            [3, 0, 0],
-            [4, 0, 0.2],
-            [3, 1, 0],
-            [4, 1, 0.25],
-        ],
-        dtype=np.float64,
-    )
-    spec = RestraintSpec(
-        n_active=9,
-        active_sites=np.arange(9),
-        plane=PlaneArrays(
-            idx=np.array([[0, 1, 2, 3, 4], [5, 6, 7, 8, 0]], dtype=np.int64),
-            grp_mask=np.array([[1.0, 1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 1.0, 0.0]]),
-            slack=np.array([0.0, 0.0]),
-            weight=np.array([1.0, 1.0]),
-            mask=np.array([1.0, 1.0]),
-        ),
-        conf_start_sigma=-1.0,
-    )
-    prep_np = numpy_energy.prepare_spec(spec)
-    prep_t = torch_energy.prepare_spec(spec, dtype=torch.float64)
-    prep_j = jax_energy.prepare_spec(spec)
-
-    # energy value parity across the three backends (the normal is value-preserving)
-    e_np = float(numpy_energy.total_energy(pos, prep_np))
-    e_t = float(
-        torch_energy.total_energy(torch.tensor(pos, dtype=torch.float64), prep_t)
-    )
-    e_j = float(jax_energy.total_energy(jnp.asarray(pos), prep_j))
-    assert e_np > 0.0
-    assert abs(e_np - e_t) < 1e-6 and abs(e_np - e_j) < 1e-6
-
-    # gradient parity: torch vs jax (both stop-gradient the normal; a numpy-FD would not
-    # match because the normal's dependence on positions is dropped).
-    pt = torch.tensor(pos, dtype=torch.float64, requires_grad=True)
-    torch_energy.total_energy(pt, prep_t).backward()
-    g_t = pt.grad.numpy()
-    g_j = np.asarray(
-        jax.grad(lambda x: jax_energy.total_energy(x, prep_j))(jnp.asarray(pos))
-    )
-    assert np.allclose(g_t, g_j, atol=1e-6), f"max|d|={np.abs(g_t - g_j).max()}"
-
-
-def test_group_plane_grad_parity_torch_jax():
-    """The STANDALONE plane term (plane_restraints_config): energy value agrees across
-    numpy/torch/jax and the autodiff gradient agrees torch-vs-jax.
-
-    Two mechanisms beyond ``test_plane_grad_parity_torch_jax``: the four distance-style
-    penalty types, and the per-ATOM ``free`` (``move``) mask. ``free`` is value-preserving
-    (it only stop-gradients), which is why the numpy VALUE reference still matches while a
-    pinned atom's gradient must be exactly zero."""
-    torch = pytest.importorskip("torch")
-    jax = pytest.importorskip("jax")
-    jax.config.update("jax_enable_x64", True)
-    import jax.numpy as jnp
-
-    from rgi_toolkit.energy import jax_energy, torch_energy
-
-    spec = _make_spec(include_groups=False, include_distance=False)
-    # keep ONLY group_plane so the comparison isolates this term
-    spec.bond = spec.angle = spec.chiral = spec.cistrans = spec.torsion = spec.vdw = (
-        spec.plane
-    ) = None
-    pos = _positions()
-
-    prep_np = numpy_energy.prepare_spec(spec)
-    prep_t = torch_energy.prepare_spec(spec, dtype=torch.float64)
-    prep_j = jax_energy.prepare_spec(spec)
-
-    e_np = float(numpy_energy.total_energy(pos, prep_np))
-    e_t = float(
-        torch_energy.total_energy(torch.tensor(pos, dtype=torch.float64), prep_t)
-    )
-    e_j = float(jax_energy.total_energy(jnp.asarray(pos), prep_j))
-    assert e_np > 0.0
-    assert abs(e_np - e_t) < 1e-6 and abs(e_np - e_j) < 1e-6
-
-    pt = torch.tensor(pos, dtype=torch.float64, requires_grad=True)
-    torch_energy.total_energy(pt, prep_t).backward()
-    g_t = pt.grad.numpy()
-    g_j = np.asarray(
-        jax.grad(lambda x: jax_energy.total_energy(x, prep_j))(jnp.asarray(pos))
-    )
-    assert np.allclose(g_t, g_j, atol=1e-6), f"max|d|={np.abs(g_t - g_j).max()}"
-
-    # atom 4 is `free=0` in row 0 and appears in no other unmasked row, so `move` must
-    # leave it with exactly no gradient
-    assert np.allclose(g_t[4], 0.0)
-
-
 def _rmsd_case(seed=3, n=6):
     """One RMSD restraint over n atoms: reference + a rotated/translated/noised target."""
     rng = np.random.default_rng(seed)
@@ -845,7 +660,7 @@ def test_jax_torch_cg_same_minimum_at_default_iters():
 
     # Isolate ordinary-gradient conformer/VdW convergence. Distance, group and
     # RMSD convergence have separate tests for their modified gradients.
-    spec = _make_spec(include_groups=False, include_plane=False, include_distance=False)
+    spec = _make_spec(include_groups=False, include_distance=False)
     pos = _positions(0)
     prep_t = torch_energy.prepare_spec(spec, dtype=torch.float64)
     prep_j = jax_energy.prepare_spec(spec)
@@ -1119,57 +934,6 @@ def test_chiral_flat_bottom_zero_at_reference():
     # outside the band the penalty is non-zero and identical across backends
     pos2 = pos.copy()
     pos2[1, 0] = 3.0  # stretches the volume well past vol0 + slack
-    prep_t = torch_energy.prepare_spec(spec, dtype=torch.float64)
-    prep_j = jax_energy.prepare_spec(spec)
-    e_np = float(numpy_energy.total_energy(pos2, prep_np))
-    e_t = float(
-        torch_energy.total_energy(torch.tensor(pos2, dtype=torch.float64), prep_t)
-    )
-    e_j = float(jax_energy.total_energy(jnp.asarray(pos2), prep_j))
-    assert e_np > 0.0
-    assert abs(e_np - e_t) < 1e-6 and abs(e_np - e_j) < 1e-6
-
-
-def test_plane_zero_at_planar_reference():
-    """plane: a coplanar atom GROUP has ZERO out-of-plane deviation -> zero energy,
-    quadratic once an atom lifts out of the best-fit plane, equal across backends. Proves
-    plane is wired through _terms to plane_energy (best-fit-plane RMS deviation)."""
-    torch = pytest.importorskip("torch")
-    jax = pytest.importorskip("jax")
-    jax.config.update("jax_enable_x64", True)
-    import jax.numpy as jnp
-
-    from rgi_toolkit.energy import jax_energy, torch_energy
-
-    # a flat 5-atom group in the z=0 plane -> out-of-plane deviation 0 (like an aromatic
-    # ring / carboxyl group in its ideal geometry)
-    pos = np.array(
-        [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0.5, 0.5, 0]], dtype=np.float64
-    )
-    spec = RestraintSpec(
-        n_active=5,
-        active_sites=np.arange(5),
-        plane=PlaneArrays(
-            idx=np.array([[0, 1, 2, 3, 4]], dtype=np.int64),
-            grp_mask=np.ones((1, 5)),
-            slack=np.array([0.0]),
-            weight=np.array([0.1]),
-            mask=np.array([1.0]),
-        ),
-        conf_start_sigma=10.0,
-    )
-    prep_np = numpy_energy.prepare_spec(spec)
-    # planar reference -> deviation 0 -> ~ZERO (only the _EPS sqrt-floor remains)
-    assert float(numpy_energy.total_energy(pos, prep_np)) == pytest.approx(
-        0.0, abs=1e-8
-    )
-    # the energy_breakdown reports the term under the dedicated "plane" key
-    bd = numpy_energy.energy_breakdown(pos, prep_np)
-    assert "plane" in bd
-
-    # lift atom 4 out of the z=0 plane -> non-zero, parity-equal across backends
-    pos2 = pos.copy()
-    pos2[4, 2] = 0.5
     prep_t = torch_energy.prepare_spec(spec, dtype=torch.float64)
     prep_j = jax_energy.prepare_spec(spec)
     e_np = float(numpy_energy.total_energy(pos2, prep_np))

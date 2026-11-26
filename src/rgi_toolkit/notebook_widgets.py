@@ -5,7 +5,6 @@ from __future__ import annotations
 import copy
 import hashlib
 import html
-import json
 from pathlib import Path
 
 import ipywidgets as W
@@ -22,12 +21,11 @@ TERMS = {
     "chiral": 1,
     "cistrans": 1,
     "vdw": 1,
-    "plane": 0,
     "torsion": 0,
 }
 TYPE_HELP = {
     "distance": "Set the distance between two atom groups (Angstrom).",
-    "conformer": "Keep selected chains close to their reference chemical geometry.",
+    "conformer": "Keep selected ligands close to their reference chemical geometry.",
     "angle": "Set the angle between three atom groups; group 2 is the vertex.",
     "custom": "Write an energy formula using named atom groups.",
     "RMSD": "Match a region to a reference PDB or mmCIF structure.",
@@ -203,13 +201,13 @@ class RestraintCard:
             self._text(
                 "conformer_chains",
                 chains,
-                "Enter chain IDs from the table above, e.g. B,C. "
+                "Enter ligand chain IDs from the table above, e.g. B,C. "
                 "Use ligands to select all ligand chains.",
             )
             self.body.append(
                 W.HTML(
-                    "One shared conformer configuration applies to all selected chains, "
-                    "including protein, DNA, RNA or ligand chains. This is not an atom selector."
+                    "One shared conformer configuration applies to all selected ligand "
+                    "chains. This is not an atom selector."
                 )
             )
             term_start = len(self.body)
@@ -226,7 +224,6 @@ class RestraintCard:
                 else:
                     unit = {
                         "bond": "Angstrom",
-                        "plane": "Angstrom",
                         "chiral": "Angstrom cubed",
                     }.get(term, "radians")
                     self._text(
@@ -240,12 +237,6 @@ class RestraintCard:
                 term_start, "Conformer terms: toolkit defaults and overrides"
             )
             self._check("use_esd", False)
-            monlib = self.base.pop("monomer_library", None)
-            self._text(
-                "monomer_library",
-                json.dumps(monlib) if monlib is not None else "",
-                "Optional YAML: true, a library path, or a mapping.",
-            )
         if kind in ("distance", "angle", "RMSD"):
             self._penalty()
         advanced_start = len(self.body)
@@ -435,8 +426,6 @@ class RestraintCard:
                 elif values[f"{term}.slack"].strip():
                     result[term]["slack"] = float(values[f"{term}.slack"])
             result["use_esd"] = values["use_esd"]
-            if values["monomer_library"].strip():
-                result["monomer_library"] = yaml.safe_load(values["monomer_library"])
         if "penalty" in values:
             penalty, target = values["penalty"], f"target_{self.quantity}"
             suffixes = {

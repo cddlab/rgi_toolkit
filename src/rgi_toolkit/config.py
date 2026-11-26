@@ -10,17 +10,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from numbers import Integral
 
-from rgi_toolkit import monlib_geom
 from rgi_toolkit._config_paths import resolve_restraints_config
 from rgi_toolkit._config_util import (
     check_window_exclusive,
     coerce_bool,
     conformer_use_esd,
     finite_float,
+    removed_feature_error,
     validate_vdw_config,
 )
 from rgi_toolkit._mol_build import parse_relax_force_field
-from rgi_toolkit.base_pair_restr_data import BasePairData
 from rgi_toolkit.custom.data import CustomData
 from rgi_toolkit.distance_restr_data import DistanceData
 from rgi_toolkit.group_geom_restr_data import (
@@ -31,7 +30,6 @@ from rgi_toolkit.group_geom_restr_data import (
 )
 from rgi_toolkit.optim._cg_config import GTOL
 from rgi_toolkit.optim._options import resolve_gtol, resolve_line_search
-from rgi_toolkit.plane_restr_data import PlaneRestraintData, count_plane_groups
 from rgi_toolkit.ref_geom_restr_data import RefGeomData, is_ref_anchored
 from rgi_toolkit.rmsd_restr_data import RmsdData
 
@@ -42,7 +40,6 @@ class _EntryRoute:
     destination: str
     data_type: type
     ref_geom: str | None = None
-    ref_group_counter: object | None = None
 
 
 _ENTRY_ROUTES = (
@@ -69,21 +66,18 @@ _ENTRY_ROUTES = (
         ChiralRestraintData,
         "chiral",
     ),
-    _EntryRoute(
-        "plane_restraints_config",
-        "plane_data",
-        PlaneRestraintData,
-        "plane",
-        count_plane_groups,
-    ),
 )
 
 # Shared with config validation tools so every entry type is discovered.
 RESTRAINT_SECTIONS = tuple(route.section for route in _ENTRY_ROUTES) + (
     "conformer_restraints_config",
     "custom_restraints_config",
-    "base_pair_restraints_config",
 )
+
+# Experimental sections kept on the develop branch.
+REMOVED_SECTIONS = ("plane_restraints_config", "base_pair_restraints_config")
+# Experimental conformer options kept on the develop branch.
+REMOVED_CONFORMER_KEYS = ("plane", "monomer_library")
 
 
 def _entries(config: dict, section: str):
@@ -121,15 +115,9 @@ class RestraintsConfig:
     improper_data: list = field(
         default_factory=list
     )  # group-centroid improper restraints
-    plane_data: list = field(
-        default_factory=list
-    )  # standalone best-fit-plane restraints
     custom_data: list = field(
         default_factory=list
     )  # custom restraints (rgi_toolkit.custom)
-    base_pair_data: list = field(
-        default_factory=list
-    )  # nucleic-acid base-pair restraints (expand to distance + plane)
     chiral_data: list = field(default_factory=list)
     compile_cpu: bool = True
 
@@ -154,8 +142,10 @@ class RestraintsConfig:
             "gtol",
             "conformer_restraints_config",
             "custom_restraints_config",
-            "base_pair_restraints_config",
         } | {route.section for route in _ENTRY_ROUTES}
+        for section in REMOVED_SECTIONS:
+            if section in config:
+                raise removed_feature_error(section)
         _unknown_top = set(config) - _KNOWN_TOP_LEVEL - {"start_sigma"}
         if _unknown_top:
             hint = ""
@@ -187,18 +177,17 @@ class RestraintsConfig:
                 "conformer_restraints_config: 'dihedral' was renamed to 'cistrans' "
                 "(it restrains acyclic double bonds' cis/trans (E/Z) geometry)."
             )
-        if "improper" in conformer_config:
-            raise ValueError(
-                "conformer_restraints_config: 'improper' was renamed to 'plane' "
-                "(a best-fit-plane restraint over aromatic rings + sp2 groups)."
-            )
-        if "planarity" in conformer_config:
-            raise ValueError(
-                "conformer_restraints_config: 'planarity' was renamed to 'plane' "
-                "(it is now a servalcat-style best-fit-plane restraint over whole planar "
-                "atom groups — aromatic/conjugated rings + non-ring sp2 groups — not just "
-                "per-centre sp2 signed volume)."
-            )
+        for old in ("improper", "planarity"):
+            if old in conformer_config:
+                raise ValueError(
+                    f"conformer_restraints_config: '{old}' was renamed to 'plane' "
+                    "(a best-fit-plane restraint over aromatic rings + sp2 groups), "
+                    "which is not part of RGI-Toolkit v0.6.0; it is available as an "
+                    "experimental feature on the develop branch."
+                )
+        for key in REMOVED_CONFORMER_KEYS:
+            if key in conformer_config:
+                raise removed_feature_error(f"conformer_restraints_config.{key}")
         known_conformer_keys = {
             "start_sigma",
             "stop_sigma",
@@ -207,11 +196,9 @@ class RestraintsConfig:
             "bond",
             "angle",
             "chiral",
-            "plane",
             "cistrans",
             "torsion",
             "vdw",
-            "monomer_library",
             "relax_force_field",
             "use_esd",
         }
@@ -228,7 +215,7 @@ class RestraintsConfig:
             )
         conformer_use_esd(conformer_config)
         validate_vdw_config(conformer_config)
-        for term in ("bond", "angle", "chiral", "cistrans", "torsion", "plane"):
+        for term in ("bond", "angle", "chiral", "cistrans", "torsion"):
             block = conformer_config.get(term)
             if block is None:
                 continue
@@ -253,7 +240,6 @@ class RestraintsConfig:
                     if key == "slack" and parsed < 0:
                         raise ValueError(f"conformer {term} slack must be >= 0")
         # Validate nested options even when no entity opts into conformer restraints.
-        monlib_geom.parse_config(conformer_config)
         parse_relax_force_field(conformer_config)
         check_window_exclusive(conformer_config, "conformer_restraints_config")
         _css = conformer_config.get("start_sigma")
@@ -299,12 +285,7 @@ class RestraintsConfig:
             destination = getattr(cfg, route.destination)
             for entry in _entries(config, route.section):
                 if route.ref_geom is not None and is_ref_anchored(entry):
-                    n_groups = (
-                        route.ref_group_counter(entry)
-                        if route.ref_group_counter is not None
-                        else None
-                    )
-                    reference = RefGeomData(route.ref_geom, n_groups=n_groups)
+                    reference = RefGeomData(route.ref_geom)
                     reference.set_config(entry)
                     cfg.custom_data.append(reference)
                     continue
@@ -319,10 +300,4 @@ class RestraintsConfig:
             cd = CustomData()
             cd.set_config(entry)
             cfg.custom_data.append(cd)
-        for entry in _entries(config, "base_pair_restraints_config"):
-            bp = BasePairData()
-            bp.set_config(entry)
-            if bp.start_sigma is None:
-                bp.start_sigma = _ALWAYS_ON
-            cfg.base_pair_data.append(bp)
         return cfg

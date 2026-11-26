@@ -27,14 +27,11 @@ group_dihedral_energy = partial(K.group_dihedral_energy, _OPS)
 group_improper_energy = group_dihedral_energy
 group_chiral_energy = partial(K.group_chiral_energy, _OPS)
 rmsd_energy = partial(K.rmsd_energy, _OPS)
-plane_energy = partial(K.plane_energy, _OPS)
-group_plane_energy = partial(K.group_plane_energy, _OPS)
 
 _group_centroid = partial(K._group_centroid, _OPS)
 _move_centroid = partial(K._move_centroid, _OPS)
 _dihedral_angle = partial(G.dihedral_points, _OPS)
 _kabsch_R = partial(G.kabsch_rotation, _OPS)
-_plane_rms = partial(G.plane_rms, _OPS)
 
 
 def _group_delta(value, harmonic_deviation, target1, target2, geom_type):
@@ -48,17 +45,10 @@ def _group_delta(value, harmonic_deviation, target1, target2, geom_type):
     )
 
 
-def _plane_normal(covariance):
-    covariance = _OPS.stop_gradient(covariance)
-    _values, vectors = _OPS.eigh(covariance)
-    return _OPS.stop_gradient(vectors[..., :, 0])
-
-
 _LEAF_FNS = {
     "bond_energy": bond_energy,
     "angle_energy": angle_energy,
     "chiral_energy": chiral_energy,
-    "plane_energy": plane_energy,
     "cistrans_energy": cistrans_energy,
     "torsion_energy": torsion_energy,
     "vdw_energy": vdw_energy,
@@ -68,7 +58,6 @@ _LEAF_FNS = {
     "group_dihedral_energy": group_dihedral_energy,
     "group_improper_energy": group_improper_energy,
     "group_chiral_energy": group_chiral_energy,
-    "group_plane_energy": group_plane_energy,
 }
 
 

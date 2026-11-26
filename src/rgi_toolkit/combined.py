@@ -27,6 +27,8 @@ import logging
 
 import numpy as np
 
+from rgi_toolkit._config_util import removed_feature_error
+from rgi_toolkit._moltype import polymer_type
 from rgi_toolkit.config import RestraintsConfig
 from rgi_toolkit.energy._terms import (
     BREAKDOWN_KEYS,
@@ -35,7 +37,6 @@ from rgi_toolkit.energy._terms import (
     iter_spec_terms,
 )
 from rgi_toolkit.featurizer import _conf_weight, build_spec
-from rgi_toolkit.polymer import build_polymer_geometry
 
 logger = logging.getLogger(__name__)
 
@@ -152,21 +153,22 @@ class CombinedRestraints:
         for cd in custom_data:
             cd.resolve_sites(adapter)
 
-        # Base-pair expansions are already resolved. Keep them out of cfg.distance_data
-        # so repeated setup calls do not accumulate copies.
-        bp_planes = []
-        bp_distances = []
-        for bp in cfg.base_pair_data:
-            dists, plane_restr = bp.resolve_sites(adapter)
-            bp_distances.extend(dists)
-            if plane_restr is not None:
-                bp_planes.append(plane_restr)
-        distance_data = list(cfg.distance_data) + bp_distances
-        plane_data = list(cfg.plane_data) + bp_planes
-
         has_conformer = any(
             _conf_weight(cfg.conformer_config, term) > 0 for term in CONF_KEYS
         )
+        atom_records = (
+            list(adapter.iter_atoms())
+            if has_conformer and hasattr(adapter, "iter_atoms")
+            else []
+        )
+        if any(
+            getattr(record, "conformer_restraints", False)
+            and polymer_type(record.mol_type, record.resname) is not None
+            for record in atom_records
+        ):
+            raise removed_feature_error(
+                "conformer_restraints", " on a protein/DNA/RNA chain"
+            )
         ligand_confs = []
         if has_conformer and hasattr(adapter, "iter_ligand_confs"):
             ligand_confs = list(adapter.iter_ligand_confs())
@@ -181,17 +183,6 @@ class CombinedRestraints:
                     raise
                 logger.warning("get_elements failed, VdW disabled: %s", exc)
 
-        polymer_geometry = (
-            build_polymer_geometry(adapter, cfg.conformer_config, elements=elements)
-            if has_conformer
-            else None
-        )
-
-        atom_records = (
-            list(adapter.iter_atoms())
-            if has_conformer and hasattr(adapter, "iter_atoms")
-            else []
-        )
         reference_uids = None
         if has_conformer and hasattr(adapter, "get_reference_space_uid"):
             try:
@@ -203,7 +194,7 @@ class CombinedRestraints:
 
         self.spec = build_spec(
             ligand_confs,
-            distance_data,
+            cfg.distance_data,
             cfg.conformer_config,
             elements=elements,
             conf_start_sigma=cfg.conf_start_sigma,
@@ -216,8 +207,6 @@ class CombinedRestraints:
             improper_restraints=cfg.improper_data,
             chiral_restraints=cfg.chiral_data,
             custom_restraints=custom_data,
-            polymer_geometry=polymer_geometry,
-            plane_restraints=plane_data,
             atom_records=atom_records,
             reference_uids=reference_uids,
         )
@@ -244,7 +233,6 @@ class CombinedRestraints:
             n_grp_angle = term_counts.get("group_angle", 0)
             n_grp_dihedral = term_counts.get("group_dihedral", 0)
             n_grp_improper = term_counts.get("group_improper", 0)
-            n_grp_plane = term_counts.get("group_plane", 0)
             n_grp_chiral = term_counts.get("group_chiral", 0)
             vc = self.spec.vdw_config
             avc = self.spec.active_vdw_config
@@ -273,7 +261,7 @@ class CombinedRestraints:
 
             conf_counts = " ".join(
                 f"{key}={term_counts.get(key, 0)}"
-                for key in ("bond", "angle", "chiral", "plane", "cistrans", "torsion")
+                for key in ("bond", "angle", "chiral", "cistrans", "torsion")
             )
             # ref-anchored built-in distance/angle/dihedral live in spec.custom (kind ref_geom);
             # break them out so they are visibly built (they do not show in the distances= count).
@@ -283,7 +271,6 @@ class CombinedRestraints:
                 f" ref_angle={sum(c.geom == 'angle' for c in _rg)}"
                 f" ref_improper={sum(c.geom == 'improper' for c in _rg)}"
                 f" ref_dihedral={sum(c.geom == 'dihedral' for c in _rg)}"
-                f" ref_plane={sum(c.geom == 'plane' for c in _rg)}"
                 f" ref_chiral={sum(c.geom == 'chiral' for c in _rg)}"
                 if _rg
                 else ""
@@ -294,7 +281,7 @@ class CombinedRestraints:
                 f"conformer={self.spec.has_conformer()} {conf_counts} n_distance={n_dist} "
                 f"n_rmsd={n_rmsd} n_group_angle={n_grp_angle} "
                 f"n_group_dihedral={n_grp_dihedral} "
-                f"n_group_improper={n_grp_improper} n_group_plane={n_grp_plane} "
+                f"n_group_improper={n_grp_improper} "
                 f"n_group_chiral={n_grp_chiral} "
                 f"n_custom={len(self.spec.custom)}"
                 f"{ref_geom_s} "
@@ -303,16 +290,6 @@ class CombinedRestraints:
             )
             logger.info(msg)
             print(msg, flush=True)
-            # Report macro expansions separately from aggregate distance/plane counts.
-            if cfg.base_pair_data:
-                n_triples = sum(1 for bp in cfg.base_pair_data if bp.residue3)
-                bp_msg = (
-                    f"[rgi_toolkit] setup: base_pair={len(cfg.base_pair_data)} entries "
-                    f"({n_triples} triples) -> {len(bp_distances)} h-bonds + "
-                    f"{len(bp_planes)} coplanar groups"
-                )
-                logger.info(bp_msg)
-                print(bp_msg, flush=True)
 
     def _warn_never_active(self) -> None:
         """Warn about negative start_sigma and reject empty sigma/step windows.
@@ -354,7 +331,6 @@ class CombinedRestraints:
             "group_angle": "group angle",
             "group_dihedral": "group dihedral",
             "group_improper": "group improper",
-            "group_plane": "group plane",
             "group_chiral": "group chiral",
         }
         for term, array in iter_spec_terms(spec, PER_ENTRY_KEYS):
@@ -619,7 +595,7 @@ class CombinedRestraints:
             msg = (
                 f"[rgi_toolkit] finalize (step {istep}): "
                 f"bond={bd['bond']:.5f} angle={bd['angle']:.5f} "
-                f"chiral={bd['chiral']:.5f} plane={bd.get('plane', 0.0):.5f} "
+                f"chiral={bd['chiral']:.5f} "
                 f"cistrans={bd['cistrans']:.5f} "
                 f"torsion={bd['torsion']:.5f} "
                 f"vdw={bd['vdw']:.5f} "
@@ -627,7 +603,6 @@ class CombinedRestraints:
                 f"group_angle={bd.get('group_angle', 0.0):.5f} "
                 f"group_dihedral={bd.get('group_dihedral', 0.0):.5f} "
                 f"group_improper={bd.get('group_improper', 0.0):.5f} "
-                f"group_plane={bd.get('group_plane', 0.0):.5f} "
                 f"group_chiral={bd.get('group_chiral', 0.0):.5f} "
                 + "".join(f"{n}={v:.5f} " for n, v in custom_bd.items())
                 + f"total={total:.5f}"

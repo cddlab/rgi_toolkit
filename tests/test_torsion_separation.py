@@ -15,7 +15,7 @@ def _fixture():
     ligand = _lig_heavy("CC(=O)NC/C=C/C")
     config = {
         "relax_force_field": {"ligand": "none"},
-        **{key: {"weight": 0} for key in ("bond", "angle", "chiral", "plane", "vdw")},
+        **{key: {"weight": 0} for key in ("bond", "angle", "chiral", "vdw")},
         "cistrans": {"weight": 2},
         "torsion": {"weight": 3},
     }

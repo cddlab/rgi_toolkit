@@ -134,11 +134,7 @@ def _find_configs(obj, path="<root>"):
 def _collect_selection_strings(cfg: dict):
     """Walk a restraints_config and yield (key, selection_string) pairs to syntax-check."""
     for section in RESTRAINT_SECTIONS:
-        if section in {
-            "conformer_restraints_config",
-            "base_pair_restraints_config",
-            "custom_restraints_config",
-        }:
+        if section in {"conformer_restraints_config", "custom_restraints_config"}:
             continue
         for i, entry in enumerate(cfg.get(section, []) or []):
             if not isinstance(entry, dict):
@@ -158,12 +154,6 @@ def _collect_selection_strings(cfg: dict):
                             f"{section}[{i}].refs.{ref_name}.{key}",
                             ref_def[key],
                         )
-    for i, entry in enumerate(cfg.get("base_pair_restraints_config", []) or []):
-        if not isinstance(entry, dict):
-            continue
-        for key in ("residue1", "residue2", "residue3"):
-            if key in entry and isinstance(entry[key], str):
-                yield (f"base_pair_restraints_config[{i}].{key}", entry[key])
 
     # custom: the named selections map
     for i, entry in enumerate(cfg.get("custom_restraints_config", []) or []):
@@ -236,13 +226,12 @@ def _validate_one(location: str, cfg: dict, enclosing: dict, *, base_dir=None) -
         f"  ✓ schema ok — distance={len(rc.distance_data)} "
         f"angle={len(rc.angle_data)} dihedral={len(rc.dihedral_data)} "
         f"improper={len(rc.improper_data)} chiral={len(rc.chiral_data)} "
-        f"plane={len(rc.plane_data)} base_pair={len(rc.base_pair_data)} "
         f"rmsd={len(rc.rmsd_data)} custom={len(rc.custom_data)}"
     )
     conf = rc.conformer_config
     conf_terms = [
         t
-        for t in ("bond", "angle", "chiral", "plane", "cistrans", "torsion", "vdw")
+        for t in ("bond", "angle", "chiral", "cistrans", "torsion", "vdw")
         if conformer_weight(conf, t) > 0
     ]
     if conf_terms:
@@ -251,7 +240,7 @@ def _validate_one(location: str, cfg: dict, enclosing: dict, *, base_dir=None) -
     # 2. selection-DSL syntax
     for key, sel in _collect_selection_strings(cfg):
         try:
-            if key.startswith("base_pair_restraints_config") or ".refs." in key:
+            if ".refs." in key:
                 AtomSelector(sel)
             else:
                 ref_selection = split_ref_selection(sel, key)

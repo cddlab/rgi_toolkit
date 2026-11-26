@@ -10,12 +10,44 @@ import pytest
 from rdkit import Chem
 
 from rgi_toolkit.atom_context import LigandConf
+from rgi_toolkit.energy import numpy_energy
 from rgi_toolkit.featurizer import build_spec
-from rgi_toolkit.polymer import PolymerGeometry
 from tests.test_featurizer import _lig_heavy
-from tests.test_monlib_esd import _energy_grad, _torsion_coords
 
-TERMS = ("bond", "angle", "chiral", "plane", "cistrans", "vdw")
+TERMS = ("bond", "angle", "chiral", "cistrans", "vdw")
+
+
+def _torsion_coords(degrees):
+    phi = math.radians(degrees)
+    return np.array(
+        [[0, 1, 0], [0, 0, 0], [1, 0, 0], [1, math.cos(phi), -math.sin(phi)]]
+    )
+
+
+def _energy_grad(spec, coords, backend):
+    if backend == "numpy":
+        return numpy_energy.total_energy(coords, numpy_energy.prepare_spec(spec)), None
+    if backend == "torch":
+        torch = pytest.importorskip("torch")
+        from rgi_toolkit.energy import torch_energy
+
+        x = torch.tensor(coords, dtype=torch.float64, requires_grad=True)
+        value = torch_energy.total_energy(
+            x, torch_energy.prepare_spec(spec, device=x.device, dtype=x.dtype)
+        )
+        (grad,) = torch.autograd.grad(value, x)
+        return float(value.detach()), grad.detach().numpy()
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    import jax.numpy as jnp
+
+    from rgi_toolkit.energy import jax_energy
+
+    prepared = jax_energy.prepare_spec(spec)
+    value, grad = jax.jit(
+        jax.value_and_grad(lambda x: jax_energy.total_energy(x, prepared))
+    )(jnp.asarray(coords))
+    return float(value), np.asarray(grad)
 
 
 def _config(term, *, weight=1, slack=0):
@@ -70,13 +102,6 @@ def _case(term, use_esd=True):
         ligand = _ligand("C/C=C/C", _torsion_coords(170))
         query = _torsion_coords(180)
         expected = (math.radians(10) / (math.radians(5) if use_esd else 1)) ** 2
-    elif term == "plane":
-        ligand = _lig_heavy("c1ccccc1")
-        query = ligand.conf_coords.copy()
-        query[0, 2] += 0.3
-        centered = query - query.mean(axis=0)
-        normal = np.linalg.svd(centered, full_matrices=False)[2][-1]
-        expected = np.square(centered @ normal / (0.02 if use_esd else 1)).sum()
     else:
         ligand = _ligand(
             "F[C@](Cl)(Br)I",
@@ -121,34 +146,6 @@ def test_reference_energy_and_gradient_match_residuals(term, backend, use_esd):
         np.testing.assert_allclose(grad, numeric, rtol=3e-5, atol=3e-5)
 
 
-@pytest.mark.parametrize("slack", [0.0, 0.005])
-@pytest.mark.parametrize("use_esd", [True, False])
-def test_link_esd_is_weight_and_user_slack_is_separate(slack, use_esd):
-    geometry = PolymerGeometry(
-        [],
-        np.arange(3),
-        [(0, 1, 1.329, 0.011)],
-        [(0, 1, 2, 2.0, math.radians(1.5))],
-        [],
-    )
-    config = _config("bond", weight=2, slack=slack)
-    config["angle"] = {"weight": 3, "slack": slack}
-    config["use_esd"] = use_esd
-    spec = build_spec([], conformer_config=config, polymer_geometry=geometry)
-    np.testing.assert_allclose(spec.bond.weight, 2 / (0.011**2 if use_esd else 1))
-    np.testing.assert_allclose(
-        spec.angle.weight, 3 / (math.radians(1.5) ** 2 if use_esd else 1)
-    )
-    np.testing.assert_allclose(spec.bond.slack, slack)
-    np.testing.assert_allclose(spec.angle.slack, slack)
-    # A half-ESD deviation is penalized; ESD is never an implicit tolerance band.
-    coords = np.array([[0, 0, 0], [1.3345, 0, 0], [2, 1, 0]])
-    isolated = replace(spec, angle=None)
-    assert _energy_grad(isolated, coords, "numpy")[0] == pytest.approx(
-        2 * (max(0.0055 - slack, 0) / (0.011 if use_esd else 1)) ** 2
-    )
-
-
 def test_chiral_normalization_does_not_depend_on_bond_angle_activation():
     ligand = _lig_heavy("C[C@H](O)N")
     config = dict(_config("chiral", slack=0.05), use_esd=True)
@@ -186,41 +183,4 @@ def test_default_esd_is_disabled_and_toggle_changes_only_weights():
                     getattr(a, field.name), getattr(b, field.name)
                 )
         expected = 3 if kind == "vdw" else 2
-        if kind == "plane":
-            expected *= c.grp_mask.sum(axis=-1)
         np.testing.assert_array_equal(c.weight, expected)
-
-
-@pytest.mark.parametrize("use_esd", [True, False])
-def test_partial_dictionary_and_reference_follow_the_same_esd_option(use_esd):
-    from rgi_toolkit._monlib_records import GeometryTarget
-    from rgi_toolkit.monlib_geom import LibraryTargets
-
-    ligand = _ligand("CC", [[0, 0, 0], [1.5, 0, 0]])
-    library = LibraryTargets()
-    library.terms["bond"] = [GeometryTarget((2, 3), 1.2, 0.01)]
-    geometry = PolymerGeometry([], np.arange(2, 4), [], [], [], library)
-    spec = build_spec(
-        [ligand],
-        conformer_config=dict(_config("bond"), use_esd=use_esd),
-        polymer_geometry=geometry,
-    )
-    np.testing.assert_allclose(
-        spec.bond.weight, [1 / 0.02**2, 1 / 0.01**2] if use_esd else [1, 1]
-    )
-    np.testing.assert_array_equal(spec.bond.slack, 0)
-
-
-@pytest.mark.parametrize("term", ["bond", "angle"])
-@pytest.mark.parametrize("esd", [0, -1, float("nan"), float("inf")])
-@pytest.mark.parametrize("use_esd", [True, False])
-def test_active_invalid_reference_link_esd_raises(term, esd, use_esd):
-    geometry = PolymerGeometry(
-        [], np.arange(3), [(0, 1, 1.3, esd)], [(0, 1, 2, 2.0, esd)], []
-    )
-    with pytest.raises(ValueError, match=f"reference conformer {term}: ESD"):
-        build_spec(
-            [],
-            conformer_config=dict(_config(term), use_esd=use_esd),
-            polymer_geometry=geometry,
-        )

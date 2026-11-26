@@ -45,7 +45,7 @@ weights, activation windows and reference geometry.
 | Type | Fields to fill | Leave disabled |
 | --- | --- | --- |
 | distance | `distance_atom_selection1`, `distance_atom_selection2`, `target_distance` (Å) | Both selections empty |
-| conformer | `conformer_chains`, e.g. `B,C` or `ligands` | Chains empty |
+| conformer | `conformer_chains`: ligand chain IDs, e.g. `B,C`, or `ligands` | Chains empty |
 | angle | `angle_atom_selection1`, `angle_atom_selection2`, `angle_atom_selection3`, `target_angle` (degrees) | All three selections empty |
 | custom | `custom_selections` and `custom_energy` | Energy empty |
 | RMSD | `ref_pdb` or `ref_cif`, optional `atom_selection_target`/`atom_selection_ref`, `target_rmsd` (Å) | Both reference filenames empty |
@@ -62,8 +62,8 @@ also supported through native configuration.
 
 Conformer is **one shared configuration** with multiple ligand-chain opt-ins. Set
 `conformer_chains` to the ligand chain IDs to restrain, or use `ligands` to select all
-ligands. The default terms are bond, angle, chiral, cistrans and VdW. A conformer
-config without chain opt-ins is rejected.
+ligands. Protein, DNA and RNA chains are not supported. The default terms are bond,
+angle, chiral, cistrans and VdW. A conformer config without chain opt-ins is rejected.
 
 ## Multiple restraints in the same fields
 
@@ -83,7 +83,7 @@ Example: restrain chain A residues 1–10 to two different regions:
 This makes two distance restraints, targeting 15 Å and 25 Å respectively. It does not
 combine the second selections into one group. The same list convention works for
 angle, custom and RMSD. For different custom selection mappings, use a list of dicts
-in `custom_selections`. Conformer uses a comma-separated list of chain IDs instead.
+in `custom_selections`. Conformer uses a comma-separated list of ligand chain IDs instead.
 
 For different penalties or advanced settings per entry, put any number of entries
 in the ordinary native lists under `restraints_config`. These append to the basic

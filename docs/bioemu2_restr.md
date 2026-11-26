@@ -25,8 +25,8 @@ requirements. Run prediction commands on a GPU compute node.
 
 Add `restraints_config` at the root of a system YAML, beside `entities`.
 For conformer restraints, also set `conformer_restraints: true` on each
-participating entity. Ligand and polymer entities opt in independently;
-the default is false.
+participating ligand entity; the default is false. Conformer restraints
+apply to ligands only.
 
 Use explicit `asym_ids` for predictable chain selections. `resid` is a
 per-chain, one-based token ordinal. Standard polymer residues occupy one

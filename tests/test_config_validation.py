@@ -48,19 +48,15 @@ def test_backend_key_rejected_with_hint():
 
 
 def test_plane_conformer_key_migrations():
-    """Reject improper/planarity with a migration hint; accept the plane key."""
-    with pytest.raises(ValueError, match="'improper' was renamed to 'plane'"):
+    """Reject improper/planarity with a migration hint that names the develop branch."""
+    with pytest.raises(ValueError, match="'improper' was renamed to 'plane'.*develop"):
         RestraintsConfig.from_dict(
             {"conformer_restraints_config": {"improper": {"weight": 1.0}}}
         )
-    with pytest.raises(ValueError, match="'planarity' was renamed to 'plane'"):
+    with pytest.raises(ValueError, match="'planarity' was renamed to 'plane'.*develop"):
         RestraintsConfig.from_dict(
             {"conformer_restraints_config": {"planarity": {"weight": 1.0}}}
         )
-    cfg = RestraintsConfig.from_dict(
-        {"conformer_restraints_config": {"plane": {"weight": 1.0}}}
-    )
-    assert cfg.conformer_config == {"plane": {"weight": 1.0}}
 
 
 def test_empty_config_is_vanilla():
