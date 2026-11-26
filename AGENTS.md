@@ -636,7 +636,7 @@ and nonrestrained ligands, exactly as in v0.1.0-a. The unscaled contact is the r
 sum; there is no cap, environment-dependent atom type, hydrogen-bond/metal/dummy
 correction, or dictionary radius override. Dictionaries and source graphs still
 supply covalent topology. Optional VdW ESD is uniformly 0.2 A. `scale` defaults to
-0.75 and multiplies the radius sum. Covalent 1-2/1-3/1-4
+0.775 and multiplies the radius sum. Covalent 1-2/1-3/1-4
 exclusions survive disabled geometry terms and apply to dynamic polymer contacts too.
 `energy/_nonbonded.py` gathers common contact,
 inverse-variance and eligibility tables for BOTH neighbor ranking and energy scoring.

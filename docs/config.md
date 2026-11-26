@@ -621,7 +621,7 @@ used to evaluate predictions.
 | `cistrans` | `weight` (1.0), `slack` (0.0 rad) | Dihedrals about acyclic double bonds toward reference E/Z geometry |
 | `plane` | `weight` (0.0), `slack` (0.0 Å) | Flatness of automatically generated planar atom groups |
 | `torsion` | `weight` (0.0), `slack` (0.0 rad) | Periodic chi, peptide omega, and supported sp²-axis torsions |
-| `vdw` | `weight` (1.0), `mode` (`"intermolecular"`), `scale` (0.75), `dmax` (5.0 Å), `max_neighbors` (32), `neighbor_skin` (2.0 Å) | Repulsion within molecules, between molecules, or both; see the mode table below |
+| `vdw` | `weight` (1.0), `mode` (`"intermolecular"`), `scale` (0.775), `dmax` (5.0 Å), `max_neighbors` (32), `neighbor_skin` (2.0 Å) | Repulsion within molecules, between molecules, or both; see the mode table below |
 
 ### Ligand force-field selection
 
@@ -844,7 +844,7 @@ The radii are RDKit elemental values from
 `Chem.GetPeriodicTable().GetRvdw(atomic_number)`. They are not adjusted for
 hydrogen bonds or ionic environments. Covalent 1–2, 1–3, and 1–4 pairs are
 excluded using topology, even when the corresponding geometry energies are
-disabled. The default contact threshold is `0.75 * (r_i + r_j)`; this is a
+disabled. The default contact threshold is `0.775 * (r_i + r_j)`; this is a
 quadratic penalty threshold, not a guarantee that every final distance exceeds
 it. `use_esd: true` additionally scales each squared residual by `1 / 0.2**2`.
 
@@ -854,7 +854,7 @@ restraints_config:
     vdw:
       mode: both
       weight: 1.0
-      scale: 0.75
+      scale: 0.775
 ```
 
 Use `mode: intramolecular` to include only within-molecule contacts. Other
