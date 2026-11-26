@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
@@ -17,13 +20,16 @@ from filelock import FileLock
 
 from arms import uses_rgi
 from common import (
-    PREDICTION_PATTERNS,
     ROOT,
+    raw_samples,
     read_json,
+    sha256,
     validate_prediction,
     verify_inputs,
     write_json,
 )
+from resources import GpuMonitor
+from variants import JAX_MODELS, MODELS, NO_CONFIDENCE, model_id
 
 TERMS = {
     "distance": ("distances",),
@@ -32,6 +38,43 @@ TERMS = {
     "custom": ("custom",),
     "conformer": ("bonds", "angles", "cistrans"),
 }
+# Node-local compilation caches used with --scratch or --cache-dir. Model
+# weights stay in their configured locations.
+CACHE_VARIABLES = {
+    "JAX_COMPILATION_CACHE_DIR": "jax",
+    "TORCHINDUCTOR_CACHE_DIR": "torchinductor",
+    "TRITON_CACHE_DIR": "triton",
+    "TORCH_EXTENSIONS_DIR": "torch_extensions",
+    "CUDA_CACHE_PATH": "cuda",
+}
+RECORDED_ENVIRONMENT = (
+    "OPENDDE_ROOT_DIR",
+    "MOL_ROOT_DIR",
+    "RF3_CKPT_PATH",
+    "BIOEMU2_EMBEDS_CACHE",
+    "HF_HOME",
+    "HF_HUB_CACHE",
+    "OPENFOLD_CACHE",
+    "LAYERNORM_TYPE",
+    "CUDA_VISIBLE_DEVICES",
+    "SLURM_JOB_ID",
+    "SLURM_ARRAY_JOB_ID",
+    "SLURM_ARRAY_TASK_ID",
+    "SLURM_JOB_PARTITION",
+)
+# Files copied from the working directory back to the run directory.
+RETURNED = (
+    "run.log",
+    "software.json",
+    "runtime.json",
+    "ligand_atoms.json",
+    "guidance.json",
+)
+OUTPUTS = re.compile(
+    r"^(raw|complete\.json|prediction\.cif|(prediction|confidence)_\d+\..+"
+    r"|run\.log|software\.json|runtime\.json|ligand_atoms\.json|guidance\.json"
+    r"|resources\.json)$"
+)
 
 
 def expand(value):
@@ -48,7 +91,11 @@ def expand(value):
 
 
 def runtime_for(config, model, config_dir):
-    runtime = expand(config[model])
+    model = model_id(model)
+    name = MODELS[model]["checkout"]
+    if name not in config and model not in config:
+        raise ValueError(f"No runtime entry for {model} ({name})")
+    runtime = expand({**config.get(name, {}), **config.get(model, {})})
     for field in ("python", "script", "model_dir"):
         if field not in runtime:
             continue
@@ -59,11 +106,15 @@ def runtime_for(config, model, config_dir):
         if not exists:
             raise ValueError(f"Missing {model} {field}: {runtime[field]}")
         runtime[field] = str(path.absolute())
-    if model == "protenix_restr":
+    if name == "protenix_restr":
         env = runtime.setdefault("env", {})
         env.setdefault("PROTENIX_ROOT_DIR", str(Path(runtime["script"]).parent.parent))
         env.setdefault("LAYERNORM_TYPE", "torch")
         env.setdefault("USE_DEEPSPEED_EVO_ATTENTION", "false")
+    if model in JAX_MODELS:
+        runtime.setdefault("env", {}).setdefault(
+            "XLA_PYTHON_CLIENT_PREALLOCATE", "false"
+        )
     return runtime
 
 
@@ -79,24 +130,166 @@ def check_restraints(log, job):
             raise ValueError(f"No active {term} in setup log")
 
 
-def run(args):
-    root = args.run.resolve()
-    manifest = verify_inputs(root)
+def probe(command, environment):
+    result = subprocess.run(
+        command, check=True, capture_output=True, text=True, env=environment
+    )
+    return json.loads(result.stdout)
+
+
+def launch(command, log_path, environment):
+    """Run one predictor process, recording wall time and peak GPU memory."""
+    started = time.monotonic()
+    with Path(log_path).open("w") as log:
+        process = subprocess.Popen(
+            command, stdout=log, stderr=subprocess.STDOUT, env=environment
+        )
+        with GpuMonitor(process.pid) as monitor:
+            code = process.wait()
+    if code:
+        raise subprocess.CalledProcessError(code, command)
+    return {"wall_seconds": time.monotonic() - started, **monitor.result()}
+
+
+def verify_receipt(folder, job, receipt):
+    if "samples" not in receipt:
+        validate_prediction(folder / "prediction.cif", job)
+        return
+    if len(receipt["samples"]) != job.get("samples", 1):
+        raise ValueError("Receipt sample count differs from the prepared job")
+    for item in receipt["samples"]:
+        path = folder / item["prediction"]
+        if not path.is_file() or sha256(path) != item["sha256"]:
+            raise ValueError(f"Prediction changed after completion: {path.name}")
+        validate_prediction(path, job)
+
+
+def collect(job, model, work, folder):
+    """Validate every expected sample, then copy it and its confidence file."""
+    samples = raw_samples(model, work / "raw", job.get("samples", 1))
+    for index, path, confidence in samples:
+        validate_prediction(path, job)
+        if model not in NO_CONFIDENCE and not confidence.is_file():
+            raise ValueError(f"Missing confidence for sample {index}: {confidence}")
+    records = []
+    for index, path, confidence in samples:
+        record = {"index": index, "raw": path.relative_to(work).as_posix()}
+        pairs = [("prediction", path, f"prediction_{index}.cif")]
+        if confidence is not None:
+            pairs.append(
+                ("confidence", confidence, f"confidence_{index}{confidence.suffix}")
+            )
+        else:
+            record["confidence"] = None
+        for key, source, name in pairs:
+            target = folder / name
+            temporary = target.with_name(target.name + ".tmp")
+            shutil.copyfile(source, temporary)
+            temporary.replace(target)
+            record[key] = name
+            record[f"{key}_sha256" if key == "confidence" else "sha256"] = sha256(
+                target
+            )
+        records.append(record)
+    return records
+
+
+def stage(root, files, job_id, scratch):
+    """Recreate the job's relative input layout below node-local scratch."""
+    digest = hashlib.sha256(str(root).encode()).hexdigest()[:12]
+    base = Path(scratch) / f"{root.name}-{digest}"
+    data = base / "data"
+    data.parent.mkdir(parents=True, exist_ok=True)
+    if not data.is_symlink():
+        try:
+            data.symlink_to(root / "data", target_is_directory=True)
+        except FileExistsError:
+            pass
+    if data.resolve() != (root / "data").resolve():
+        raise ValueError(f"Scratch data link does not point to this run: {data}")
+    work = base / "jobs" / job_id
+    if work.exists():
+        shutil.rmtree(work)
+    prefix = f"jobs/{job_id}/"
+    for relative in files:
+        if not relative.startswith(prefix):
+            continue
+        source, target = root / relative, base / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_symlink():
+            target.symlink_to(os.readlink(source))
+        else:
+            shutil.copy2(source, target)
+    work.mkdir(parents=True, exist_ok=True)
+    return work
+
+
+def return_files(work, folder):
+    for name in RETURNED:
+        if (work / name).is_file():
+            shutil.copyfile(work / name, folder / name)
+
+
+def cache_environment(args):
+    scratch = getattr(args, "scratch", None)
+    root = getattr(args, "cache_dir", None) or (
+        Path(scratch) / "cache" if scratch else None
+    )
+    if root is None:
+        return {}
+    environment = {}
+    for variable, name in CACHE_VARIABLES.items():
+        path = Path(root) / name
+        path.mkdir(parents=True, exist_ok=True)
+        environment[variable] = str(path)
+    return environment
+
+
+def job_models(root, manifest):
+    names = manifest.get("job_models") or [
+        read_json(root / path)["model"] for path in manifest["jobs"]
+    ]
+    return [model_id(name) for name in names]
+
+
+def selected_jobs(root, manifest, models=None, task=None):
     jobs = manifest["jobs"]
-    if args.model:
-        jobs = [path for path in jobs if read_json(root / path)["model"] == args.model]
-    if args.task is not None:
-        if args.task < 0 or args.task >= len(jobs):
+    if models:
+        wanted = {model_id(model) for model in models}
+        jobs = [
+            path
+            for path, model in zip(jobs, job_models(root, manifest), strict=True)
+            if model in wanted
+        ]
+    if task is not None:
+        if task < 0 or task >= len(jobs):
             raise ValueError("Task index is outside the selected job list")
-        jobs = jobs[args.task : args.task + 1]
+        jobs = jobs[task : task + 1]
     if not jobs:
         raise ValueError("No jobs selected")
+    return jobs
+
+
+def run(args):
+    root = args.run.resolve()
+    manifest = read_json(root / "manifest.json")
+    if getattr(args, "list_models", False):
+        print("\n".join(dict.fromkeys(job_models(root, manifest))))
+        return
+    jobs = selected_jobs(root, manifest, args.model, args.task)
+    if getattr(args, "count", False):
+        print(len(jobs))
+        return
+    verify_inputs(root, jobs if args.task is not None else None)
     config = yaml.safe_load(args.runtime.read_text())
+    scratch = getattr(args, "scratch", None)
+    caches = cache_environment(args)
     probes = {}
     for relative in jobs:
         path = root / relative
         job = read_json(path)
-        runtime = runtime_for(config, job["model"], args.runtime.resolve().parent)
+        model = model_id(job["model"])
+        runtime = runtime_for(config, model, args.runtime.resolve().parent)
         prefix = [
             "uv",
             "run",
@@ -109,19 +302,11 @@ def run(args):
         print(f"{job['id']}: {shlex.join(prefix + [str(path)])}", flush=True)
         if args.dry_run:
             continue
-        environment = {**os.environ, **runtime.get("env", {})}
-        if job["model"] not in probes:
-            result = subprocess.run(
-                prefix + ["--probe"],
-                check=True,
-                capture_output=True,
-                text=True,
-                env=environment,
-            )
-            probes[job["model"]] = json.loads(result.stdout)
-        software = probes[job["model"]]
+        environment = {**os.environ, **runtime.get("env", {}), **caches}
+        if model not in probes:
+            probes[model] = probe(prefix + ["--probe"], environment)
+        software = probes[model]
         folder = path.parent
-        prediction = folder / "prediction.cif"
         receipt = folder / "complete.json"
         identity = {
             "runtime": runtime,
@@ -137,57 +322,83 @@ def run(args):
             old = read_json(receipt)
             if old["identity"] != identity:
                 raise ValueError("Runtime or software changed; prepare a new run")
-            validate_prediction(prediction, job)
+            verify_receipt(folder, job, old)
             print("  verified; skipped")
             continue
-        if (folder / "raw").exists() and not args.retry:
-            raise ValueError("Incomplete raw output exists; use --retry for this task")
-        if args.retry:
-            receipt.unlink(missing_ok=True)
-            prediction.unlink(missing_ok=True)
-            if (folder / "raw").exists():
-                shutil.rmtree(folder / "raw")
-        write_json(folder / "runtime.json", runtime)
-        started = time.monotonic()
-        with (folder / "run.log").open("w") as log:
-            subprocess.run(
-                prefix + [str(path), "--runtime", str(folder / "runtime.json")],
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                check=True,
-                env=environment,
+        stale = [p for p in folder.iterdir() if OUTPUTS.match(p.name)]
+        if stale and not args.retry:
+            raise ValueError("Incomplete output exists; use --retry for this task")
+        for item in stale:
+            shutil.rmtree(item) if item.is_dir() else item.unlink()
+        work = stage(root, manifest["files"], job["id"], scratch) if scratch else folder
+        write_json(work / "runtime.json", runtime)
+        try:
+            usage = launch(
+                prefix
+                + [str(work / "job.json"), "--runtime", str(work / "runtime.json")],
+                work / "run.log",
+                environment,
             )
-        if read_json(folder / "software.json") != software:
-            raise ValueError("Predictor software changed during execution")
-        matches = list((folder / "raw").glob(PREDICTION_PATTERNS[job["model"]]))
-        if len(matches) != 1:
-            raise ValueError(
-                f"Expected one prediction, found {len(matches)}: {job['id']}"
-            )
-        validate_prediction(matches[0], job)
-        check_restraints((folder / "run.log").read_text(), job)
-        shutil.copyfile(matches[0], prediction)
+            if read_json(work / "software.json") != software:
+                raise ValueError("Predictor software changed during execution")
+            check_restraints((work / "run.log").read_text(), job)
+            samples = collect(job, model, work, folder)
+        finally:
+            if scratch:
+                return_files(work, folder)
+                if not getattr(args, "keep_scratch", False):
+                    shutil.rmtree(work, ignore_errors=True)
+        write_json(folder / "resources.json", usage)
         write_json(
             receipt,
             {
                 "identity": identity,
-                "seconds": time.monotonic() - started,
+                "seconds": usage["wall_seconds"],
+                "peak_gpu_memory_mib": usage["peak_gpu_memory_mib"],
+                "samples": samples,
+                "scratch": bool(scratch),
+                "host": socket.gethostname(),
+                "finished": datetime.now(timezone.utc).isoformat(),
+                "environment": {
+                    key: os.environ[key]
+                    for key in RECORDED_ENVIRONMENT
+                    if key in os.environ
+                },
             },
         )
-        print("  validated; complete", flush=True)
+        print(f"  validated {len(samples)} samples; complete", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
     parser.add_argument("--runtime", type=Path, default=ROOT / "runtime.yaml")
-    parser.add_argument("--model")
+    parser.add_argument(
+        "--model", nargs="+", help="Model variants to select (legacy names accepted)"
+    )
     parser.add_argument(
         "--task", type=int, help="Zero-based index after --model filtering"
+    )
+    parser.add_argument(
+        "--count", action="store_true", help="Print the number of selected jobs"
+    )
+    parser.add_argument(
+        "--list-models", action="store_true", help="Print the run's model variants"
     )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(
         "--retry", action="store_true", help="Replace selected job outputs"
+    )
+    parser.add_argument(
+        "--scratch",
+        type=Path,
+        help="Run in this node-local directory and copy back validated outputs",
+    )
+    parser.add_argument(
+        "--cache-dir", type=Path, help="Node-local compilation cache directory"
+    )
+    parser.add_argument(
+        "--keep-scratch", action="store_true", help="Keep scratch job directories"
     )
     run(parser.parse_args())
 

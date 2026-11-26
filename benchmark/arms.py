@@ -1,7 +1,9 @@
 """Experiment arms shared by preparation, execution, and reporting."""
 
+from variants import GUIDANCE
+
 ARMS = ("off", "vanilla", "ms", "rgi", "g-only", "rgi+g")
-GUIDANCE_MODELS = frozenset({"boltz_restr", "protenix_restr"})
+GUIDANCE_MODELS = frozenset(GUIDANCE)
 
 
 def uses_rgi(arm):

@@ -1,8 +1,8 @@
 import argparse
-import json
 import lzma
 import shutil
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -81,7 +81,10 @@ def test_prepared_runs_are_relocatable(tmp_path, benchmark):
     moved.parent.mkdir()
     shutil.move(args.output, moved)
     manifest = verify_inputs(moved)
-    assert len(manifest["jobs"]) == 12
+    assert len(manifest["jobs"]) == 2 * len(MODELS)
+    assert manifest["job_models"] == [
+        read_json(moved / path)["model"] for path in manifest["jobs"]
+    ]
     for relative in manifest["jobs"]:
         path = moved / relative
         job = read_json(path)
@@ -89,7 +92,8 @@ def test_prepared_runs_are_relocatable(tmp_path, benchmark):
         assert bool(job["restraints"]) == uses_rgi(job["arm"])
         for file in path.parent.iterdir():
             assert str(tmp_path) not in file.read_text()
-        if job["model"] == "openfold-3_restr":
+        assert job["samples"] == 1
+        if job["model"] == "openfold-3":
             native = read_json(path.with_name("input.json"))
             assert native["seeds"] == [job["seed"]]
             msa = native["queries"]["prediction"]["chains"][0]["main_msa_file_paths"]
@@ -156,7 +160,7 @@ def test_auto_fetch_and_conformer_opt_in(tmp_path, monkeypatch):
         text = "\n".join(p.read_text() for p in path.parent.iterdir())
         if job["arm"] == "rgi":
             assert '"conformer_restraints_config"' in text
-            if job["model"] == "chai-lab_restr":
+            if job["model"] == "chai-1":
                 sidecar = yaml.safe_load(path.with_name("restraints.yaml").read_text())
                 assert sidecar["conformer_restraints"] == {"B": True}
         else:
@@ -196,6 +200,21 @@ def test_fetch_refreshes_cached_files_of_the_same_size(tmp_path, monkeypatch):
         assert (cache / "msa/toy.a3m").read_bytes() == sequence
 
 
+def run_args(root, runtime, **overrides):
+    values = dict(
+        run=root,
+        runtime=runtime,
+        model=None,
+        task=None,
+        dry_run=False,
+        retry=False,
+        scratch=None,
+        cache_dir=None,
+    )
+    values.update(overrides)
+    return argparse.Namespace(**values)
+
+
 def test_run_resumes_and_retries_invalid_predictions(tmp_path, monkeypatch):
     root = tmp_path / "run"
     folder = root / "jobs/toy"
@@ -216,27 +235,31 @@ def test_run_resumes_and_retries_invalid_predictions(tmp_path, monkeypatch):
     software = {"python": "test"}
     calls = []
 
-    def execute(command, **kwargs):
-        if command[-1] == "--probe":
-            return argparse.Namespace(stdout=json.dumps(software))
+    def launch(command, log, environment):
         calls.append(command)
-        prediction = folder / "raw/predictions/toy/toy_model_0.cif"
+        work = Path(command[-3]).parent
+        prediction = work / "raw/predictions/toy/toy_model_0.cif"
         prediction.parent.mkdir(parents=True)
         write_cif(prediction, [("CA", "C", "A", 1, "ALA", (0, 0, 0))])
-        write_json(folder / "software.json", software)
+        write_json(prediction.with_name("confidence_toy_model_0.json"), {"ptm": 0.5})
+        write_json(work / "software.json", software)
+        Path(log).write_text("log\n")
+        return {"wall_seconds": 2.0, "peak_gpu_memory_mib": 10.0}
 
-    monkeypatch.setattr("run.subprocess.run", execute)
-    args = argparse.Namespace(
-        run=root, runtime=runtime, model=None, task=None, dry_run=False, retry=False
-    )
+    monkeypatch.setattr("run.probe", lambda *args: software)
+    monkeypatch.setattr("run.launch", launch)
+    args = run_args(root, runtime)
     run(args)
     run(args)
     assert len(calls) == 1
+    receipt = read_json(folder / "complete.json")
+    assert receipt["samples"][0]["prediction"] == "prediction_0.cif"
+    assert receipt["peak_gpu_memory_mib"] == 10.0
     write_cif(
-        folder / "prediction.cif",
+        folder / "prediction_0.cif",
         [("CA", "C", "A", 1, "ALA", (float("nan"), 0, 0))],
     )
-    with pytest.raises(ValueError, match="non-finite"):
+    with pytest.raises(ValueError, match="changed"):
         run(args)
     args.retry = True
     run(args)
@@ -302,7 +325,7 @@ def test_alphafold3_runtime_paths_are_relative_to_config(tmp_path):
     assert runtime["script"] == str(tmp_path / "run_alphafold.py")
 
 
-@pytest.mark.parametrize("model", MODELS)
+@pytest.mark.parametrize("model", [*MODELS, "chai-lab_restr"])
 def test_conformer_mapping_handles_reordered_atoms(tmp_path, model):
     smiles = "C/C=C/[C@H](O)Cl"
     mol = Chem.MolFromSmiles(smiles)
@@ -316,7 +339,12 @@ def test_conformer_mapping_handles_reordered_atoms(tmp_path, model):
     with Chem.SDWriter(str(data / "toy.sdf")) as writer:
         writer.write(mol3d)
     xyz = mol3d.GetConformer().GetPositions()
-    names = ligand_names(mol, model)
+    recorded = None
+    if model == "bioemu2":
+        recorded = [f"X{i}" for i in range(mol.GetNumAtoms())]
+        with pytest.raises(ValueError, match="recorded"):
+            ligand_names(mol, model)
+    names = recorded or ligand_names(mol, model)
     atoms = [
         (names[i], atom.GetSymbol(), "B", 1, "LIG", xyz[i])
         for i, atom in enumerate(mol.GetAtoms())
@@ -325,7 +353,11 @@ def test_conformer_mapping_handles_reordered_atoms(tmp_path, model):
     write_cif(path, atoms[::-1])
     records, coords = coordinates(path)
     result = conformer_metrics(
-        records, coords, {"smiles": smiles, "model": model, "system": "toy"}, folder
+        records,
+        coords,
+        {"smiles": smiles, "model": model, "system": "toy"},
+        folder,
+        recorded,
     )
     assert result["ligand_fit_rmsd_A"] < 1e-3
     assert result["chiral_match"] is True

@@ -16,7 +16,6 @@ from rgi_toolkit.selection import AtomSelector
 from arms import ARMS, GUIDANCE_MODELS, selected_arms, uses_guidance, uses_rgi
 from common import (
     BENCHMARKS,
-    MODELS,
     msa_query,
     protocol,
     slug,
@@ -24,6 +23,7 @@ from common import (
 )
 from inputs import write_input
 from sampling import subsample_msa
+from variants import GUIDANCE, LEGACY_MODELS, MODELS, SETTINGS, model_id
 
 
 def restraint(config, target):
@@ -64,6 +64,12 @@ def prepare(args):
     config = protocol(args.benchmark)
     if args.seeds is None:
         args.seeds = [0] if args.benchmark == "conformer" else list(range(9))
+    models = [model_id(model) for model in args.models]
+    samples = getattr(args, "samples", None)
+    if samples is None:
+        samples = 5 if args.benchmark == "conformer" else 1
+    if samples < 1:
+        raise ValueError("--samples must be positive")
     arms = selected_arms(
         args.benchmark, getattr(args, "arms", None), args.single_sequence
     )
@@ -81,11 +87,9 @@ def prepare(args):
             or any(v < minimum for v in values)
         ):
             raise ValueError(f"{label} must be unique and at least {minimum}")
-    if all(uses_guidance(arm) for arm in arms) and not (
-        set(args.models) & GUIDANCE_MODELS
-    ):
+    if all(uses_guidance(arm) for arm in arms) and not (set(models) & GUIDANCE_MODELS):
         raise ValueError(
-            "Native guidance is supported by boltz_restr and protenix_restr"
+            "Native guidance is supported by " + ", ".join(sorted(GUIDANCE_MODELS))
         )
     run = Path(args.output)
     if run.exists() and any(run.iterdir()):
@@ -100,7 +104,7 @@ def prepare(args):
         or any(s < 0 for s in args.seeds)
     ):
         raise ValueError("Seeds must be unique non-negative integers")
-    if len(set(args.models)) != len(args.models):
+    if len(set(models)) != len(models):
         raise ValueError("Models must be unique")
     if args.benchmark == "conformer":
         if args.msa or args.single_sequence:
@@ -170,7 +174,7 @@ def prepare(args):
     for name in references:
         source = Path(args.references) / name
         shutil.copyfile(source, data / name)
-    jobs = []
+    jobs, job_models = [], []
     for row in systems:
         system = slug(row["id"])
         msa = data / f"{system}.a3m"
@@ -200,7 +204,7 @@ def prepare(args):
                     name = f"{system}-d{depth}-m{msa_seed}.a3m"
                     rows = subsample_msa(msa, data / name, depth, msa_seed)
                     sampled.append((name, depth, msa_seed, rows))
-        for model in args.models:
+        for model in models:
             for arm in arms:
                 if uses_guidance(arm) and model not in GUIDANCE_MODELS:
                     continue
@@ -226,6 +230,7 @@ def prepare(args):
                                 "id": name,
                                 "benchmark": args.benchmark,
                                 "model": model,
+                                "checkout": MODELS[model]["checkout"],
                                 "system": system,
                                 "sequence": row["sequence"],
                                 "smiles": row.get("smiles"),
@@ -234,6 +239,10 @@ def prepare(args):
                                 "arm": arm,
                                 "target": target if uses_rgi(arm) else None,
                                 "seed": actual_seed,
+                                "samples": samples,
+                                "guidance": GUIDANCE[model]
+                                if uses_guidance(arm)
+                                else None,
                                 "msa": f"../../data/{msa_name}",
                                 "msa_depth": depth,
                                 "msa_seed": msa_seed,
@@ -247,6 +256,7 @@ def prepare(args):
                             write_input(folder, job)
                             write_json(folder / "job.json", job)
                             jobs.append(f"jobs/{name}/job.json")
+                            job_models.append(model)
     (run / "protocol.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
     files = [
         p.relative_to(run).as_posix()
@@ -258,9 +268,22 @@ def prepare(args):
     write_json(
         run / "manifest.json",
         {
-            "version": 1,
+            "version": 2,
             "benchmark": args.benchmark,
+            "samples": samples,
+            "arms": arms,
+            "models": {
+                model: {
+                    **MODELS[model],
+                    "settings": SETTINGS[model],
+                    "guidance": GUIDANCE.get(model)
+                    if any(uses_guidance(arm) for arm in arms)
+                    else None,
+                }
+                for model in models
+            },
             "jobs": jobs,
+            "job_models": job_models,
             "msa_mode": "single-sequence" if args.single_sequence else "provided",
             "files": files,
         },
@@ -271,7 +294,19 @@ def prepare(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("benchmark", choices=BENCHMARKS)
-    parser.add_argument("--models", nargs="+", choices=MODELS, default=["boltz_restr"])
+    parser.add_argument(
+        "--models",
+        nargs="+",
+        choices=[*MODELS, *LEGACY_MODELS],
+        default=["boltz2"],
+        metavar="MODEL",
+        help="Model variants: " + ", ".join(MODELS),
+    )
+    parser.add_argument(
+        "--samples",
+        type=int,
+        help="Diffusion samples per job (default: 5 for conformer, otherwise 1)",
+    )
     parser.add_argument("--seeds", nargs="+", type=int)
     parser.add_argument("--arms", nargs="+", choices=ARMS)
     parser.add_argument(
