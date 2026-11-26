@@ -90,6 +90,27 @@ def msa_recycle_command(cmd, model):
     return cmd + [flag, "1"]
 
 
+def engine_source():
+    """Location and Git state of the imported RGI engine."""
+    try:
+        import rgi_toolkit
+    except ImportError:
+        return {}
+    source = Path(rgi_toolkit.__file__).resolve().parent
+    result = {"rgi_toolkit_source": str(source)}
+    git = ["git", "-C", str(source)]
+    head = subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True, text=True)
+    if head.returncode == 0:
+        status = subprocess.run(
+            git + ["status", "--porcelain", "--untracked-files=no", "--", "."],
+            capture_output=True,
+            text=True,
+        )
+        result["rgi_toolkit_commit"] = head.stdout.strip()
+        result["rgi_toolkit_dirty"] = bool(status.stdout.strip())
+    return result
+
+
 def provenance():
     versions = {"python": sys.version.split()[0]}
     for name in PACKAGES:
@@ -97,7 +118,7 @@ def provenance():
             versions[name] = importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
             pass
-    return versions
+    return {**versions, **engine_source()}
 
 
 def recycles(job, model):

@@ -253,6 +253,14 @@ def evaluate_job(relative, *, root, protocol, config, skip, metrics):
         for row in rows:
             row.update(prediction_status="error", status="error", error=str(exc))
         return rows
+    for row in rows:
+        row.update(
+            seconds=receipt.get("seconds"),
+            seconds_per_sample=None
+            if receipt.get("seconds") is None
+            else receipt["seconds"] / expected,
+            peak_gpu_memory_mib=receipt.get("peak_gpu_memory_mib"),
+        )
     names = None
     if (folder / "ligand_atoms.json").is_file():
         names = read_json(folder / "ligand_atoms.json")["names"]
@@ -261,13 +269,7 @@ def evaluate_job(relative, *, root, protocol, config, skip, metrics):
         try:
             check_receipt(item, path, confidence)
             atoms, xyz = validate_prediction(path, job)
-            row.update(
-                prediction_status="ok",
-                status="ok",
-                seconds=receipt["seconds"],
-                seconds_per_sample=receipt["seconds"] / expected,
-                peak_gpu_memory_mib=receipt.get("peak_gpu_memory_mib"),
-            )
+            row.update(prediction_status="ok", status="ok")
         except (OSError, ValueError, KeyError, RuntimeError) as exc:
             row.update(prediction_status="error", status="error", error=str(exc))
             continue

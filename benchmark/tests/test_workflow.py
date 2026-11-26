@@ -210,6 +210,9 @@ def run_args(root, runtime, **overrides):
         retry=False,
         scratch=None,
         cache_dir=None,
+        count=False,
+        incomplete=False,
+        array_chunks=None,
     )
     values.update(overrides)
     return argparse.Namespace(**values)

@@ -48,6 +48,7 @@ CACHE_VARIABLES = {
     "CUDA_CACHE_PATH": "cuda",
 }
 RECORDED_ENVIRONMENT = (
+    "PYTHONPATH",
     "OPENDDE_ROOT_DIR",
     "MOL_ROOT_DIR",
     "RF3_CKPT_PATH",
@@ -270,6 +271,25 @@ def selected_jobs(root, manifest, models=None, task=None):
     return jobs
 
 
+def compress(values):
+    """Slurm array ranges for sorted integers, such as 0-3,7,9-10."""
+    ranges = []
+    for value in values:
+        if ranges and value == ranges[-1][1] + 1:
+            ranges[-1][1] = value
+        else:
+            ranges.append([value, value])
+    return ",".join(f"{a}-{b}" if a != b else str(a) for a, b in ranges)
+
+
+def array_chunks(indices, size):
+    """(task offset, local array specification) for each chunk of task indices."""
+    chunks = {}
+    for index in indices:
+        chunks.setdefault(index // size, []).append(index % size)
+    return [(chunk * size, compress(chunks[chunk])) for chunk in sorted(chunks)]
+
+
 def run(args):
     root = args.run.resolve()
     manifest = read_json(root / "manifest.json")
@@ -277,8 +297,19 @@ def run(args):
         print("\n".join(dict.fromkeys(job_models(root, manifest))))
         return
     jobs = selected_jobs(root, manifest, args.model, args.task)
+    indices = list(range(len(jobs)))
+    if getattr(args, "incomplete", False):
+        indices = [
+            i
+            for i in indices
+            if not (root / jobs[i]).with_name("complete.json").exists()
+        ]
     if getattr(args, "count", False):
-        print(len(jobs))
+        print(len(indices))
+        return
+    if getattr(args, "array_chunks", None):
+        for offset, spec in array_chunks(indices, args.array_chunks):
+            print(f"{offset}\t{spec}")
         return
     verify_inputs(root, jobs if args.task is not None else None)
     config = yaml.safe_load(args.runtime.read_text())
@@ -318,7 +349,10 @@ def run(args):
             if record.exists() and read_json(record) != identity:
                 raise ValueError("Runtime or software changed; prepare a new run")
             write_json(record, identity)
-        if receipt.exists() and not args.retry:
+        retry = args.retry or (
+            getattr(args, "retry_incomplete", False) and not receipt.exists()
+        )
+        if receipt.exists() and not retry:
             old = read_json(receipt)
             if old["identity"] != identity:
                 raise ValueError("Runtime or software changed; prepare a new run")
@@ -326,7 +360,7 @@ def run(args):
             print("  verified; skipped")
             continue
         stale = [p for p in folder.iterdir() if OUTPUTS.match(p.name)]
-        if stale and not args.retry:
+        if stale and not retry:
             raise ValueError("Incomplete output exists; use --retry for this task")
         for item in stale:
             shutil.rmtree(item) if item.is_dir() else item.unlink()
@@ -385,9 +419,25 @@ def main():
     parser.add_argument(
         "--list-models", action="store_true", help="Print the run's model variants"
     )
+    parser.add_argument(
+        "--incomplete",
+        action="store_true",
+        help="With --count or --array-chunks, select only jobs without a receipt",
+    )
+    parser.add_argument(
+        "--array-chunks",
+        type=int,
+        metavar="SIZE",
+        help="Print task offsets and Slurm array ranges in chunks of SIZE",
+    )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(
         "--retry", action="store_true", help="Replace selected job outputs"
+    )
+    parser.add_argument(
+        "--retry-incomplete",
+        action="store_true",
+        help="Replace outputs only of selected jobs without a receipt",
     )
     parser.add_argument(
         "--scratch",

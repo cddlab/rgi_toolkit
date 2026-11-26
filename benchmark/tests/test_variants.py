@@ -1,4 +1,6 @@
 import json
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -13,10 +15,10 @@ from clashes import PB_FIELDS, PB_TEST_FIELDS, pb_valid, posebusters_checks
 from common import ROOT, protocol, raw_samples, read_json, verify_inputs, write_json
 from evaluate import both, evaluate
 from inputs import write_input
-from models import command
+from models import command, provenance
 from prepare import prepare
 from resources import parse_compute_apps, process_tree
-from run import run
+from run import array_chunks, compress, run
 from variants import GUIDANCE, MODELS, SETTINGS
 
 SMILES = "C/C=C/C(=O)O"
@@ -458,6 +460,7 @@ def test_evaluation_scores_every_sample_and_aggregates_entries(tmp_path, monkeyp
     evaluate(root, skip=("clashes",), make_report=False)
     rows = read_rows(root / "results.csv")
     assert rows[1]["status"] == "error" and "changed" in rows[1]["error"]
+    assert rows[1]["seconds"] == "10.0"
 
 
 def test_pb_valid_and_rmsd_combination_rules():
@@ -533,3 +536,54 @@ def test_receipts_record_no_absolute_paths_in_prepared_inputs(tmp_path):
     assert np.all(
         [read_json(p)["samples"] == 1 for p in Path(args.output).rglob("job.json")]
     )
+
+
+def test_array_chunks_stay_below_the_array_size_limit():
+    assert compress([0, 1, 2, 5, 7, 8]) == "0-2,5,7-8"
+    assert array_chunks(range(2500), 1000) == [
+        (0, "0-999"),
+        (1000, "0-999"),
+        (2000, "0-499"),
+    ]
+    assert array_chunks([3, 999, 1000, 1500], 1000) == [(0, "3,999"), (1000, "0,500")]
+
+
+def test_incomplete_selection_and_submit_dry_run(tmp_path, capsys):
+    args = arguments(tmp_path, models=["rf3", "protenix-v1", "chai-1"])
+    prepare(args)
+    capsys.readouterr()
+    manifest = read_json(args.output / "manifest.json")
+    done = [
+        path
+        for path, model in zip(manifest["jobs"], manifest["job_models"])
+        if model == "rf3"
+    ][0]
+    write_json((args.output / done).with_name("complete.json"), {})
+    runtime = tmp_path / "missing.yaml"
+    run(run_args(args.output, runtime, model=["rf3"], count=True, incomplete=True))
+    assert capsys.readouterr().out.split() == ["1"]
+    run(run_args(args.output, runtime, model=["rf3"], array_chunks=1, incomplete=True))
+    assert capsys.readouterr().out.splitlines() == ["1\t0"]
+    if shutil.which("uv") is None:
+        pytest.skip("uv is required for the submission helper")
+    result = subprocess.run(
+        ["bash", str(ROOT / "slurm/submit.sh"), str(args.output), "--dry-run"],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "RGI_BENCH_ARRAY_CHUNK": "1"},
+    )
+    lines = [line.replace("\\", "") for line in result.stdout.splitlines()]
+    assert len(lines) == 6
+    sm89 = [line for line in lines if "protenix-v1" in line]
+    assert len(sm89) == 2 and all("-p q1,q3,af3" in line for line in sm89)
+    assert "RGI_BENCH_TASK_OFFSET=1" in sm89[1]
+    assert "--dependency=afterany:JOB_OF_OFFSET_0" in sm89[1]
+    assert all("--array=0%1" in line for line in lines)
+    assert any("-p q4,maxq" in line and "chai-1" in line for line in lines)
+
+
+def test_probe_records_the_imported_engine_source():
+    versions = provenance()
+    assert Path(versions["rgi_toolkit_source"]).name == "rgi_toolkit"
+    assert "rgi_toolkit_commit" in versions

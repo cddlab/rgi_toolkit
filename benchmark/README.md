@@ -226,9 +226,13 @@ job; recorded time includes startup and compilation.
 
 Repeat `run.py` to verify and skip completed jobs. Changes to conditions,
 software, or runtime settings require a new run directory. `--task N --retry`
-replaces only that task's outputs. Tasks are zero-based after optional `--model`
-filtering (one or more variants); without `--task`, jobs execute sequentially.
-`--count` prints the number of selected jobs and `--list-models` the run's variants.
+replaces only that task's outputs; `--retry-incomplete` replaces outputs only of
+jobs without a receipt. Tasks are zero-based after optional `--model` filtering
+(one or more variants); without `--task`, jobs execute sequentially. `--count`
+prints the number of selected jobs (with `--incomplete`, those without a receipt),
+and `--list-models` the run's variants. The software record compared across jobs
+includes predictor package versions and the source directory, Git commit, and
+modification state of the RGI engine imported by the predictor environment.
 
 A job succeeds only when every requested sample is present and valid: finite
 coordinates, the full chain-A Cα sequence, ligand heavy atoms, and nonzero
@@ -266,7 +270,13 @@ sample count.
 ```bash
 slurm/submit.sh runs/conformer --dry-run            # print the sbatch commands
 slurm/submit.sh runs/conformer -m "rf3 mol-1" -t 2  # selected variants, 2 tasks at a time
+slurm/submit.sh runs/conformer --incomplete         # only jobs without a receipt
 ```
+
+Arrays are split into chunks of `RGI_BENCH_ARRAY_CHUNK` tasks (default 1000, below
+Slurm's default `MaxArraySize` of 1001); the chunks of one partition list run one
+after another through `afterany` dependencies. `--incomplete` submits only jobs
+without a receipt and passes `--retry-incomplete` to them.
 
 Each task runs `run.py RUN --model ... --task $SLURM_ARRAY_TASK_ID --scratch ...`
 through `slurm/array.sh` in `${RGI_BENCH_SCRATCH:-${TMPDIR:-/tmp}/$USER}`, removes
