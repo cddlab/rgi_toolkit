@@ -37,6 +37,10 @@ def _message(key):
             "conformer_restraints_config.plane",
         ),
         (
+            {"conformer_restraints_config": {"torsion": {"weight": 0}}},
+            "conformer_restraints_config.torsion",
+        ),
+        (
             {"conformer_restraints_config": {"monomer_library": True}},
             "conformer_restraints_config.monomer_library",
         ),

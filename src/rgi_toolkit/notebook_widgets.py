@@ -21,7 +21,6 @@ TERMS = {
     "chiral": 1,
     "cistrans": 1,
     "vdw": 1,
-    "torsion": 0,
 }
 TYPE_HELP = {
     "distance": "Set the distance between two atom groups (Angstrom).",

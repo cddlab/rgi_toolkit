@@ -16,12 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
     "conformer, expected",
     [
         ({}, "bond, angle, chiral, cistrans, vdw"),
-        ({"torsion": {}}, "bond, angle, chiral, cistrans, vdw"),
-        ({"torsion": {"weight": 1}}, "bond, angle, chiral, cistrans, torsion, vdw"),
-        (
-            {"cistrans": {"weight": 0}, "torsion": {"weight": 1}},
-            "bond, angle, chiral, torsion, vdw",
-        ),
+        ({"cistrans": {"weight": 0}}, "bond, angle, chiral, vdw"),
     ],
 )
 def test_validator_resolves_chai_sidecar_before_optin_check(
@@ -103,7 +98,7 @@ def test_invalid_distance_values_fail_at_parse(entry):
         {"distance_restraints_config": [None]},
         {"conformer_restraints_config": False},
         {"conformer_restraints_config": {"bond": 2}},
-        {"conformer_restraints_config": {"torsion": {"slack": float("nan")}}},
+        {"conformer_restraints_config": {"cistrans": {"slack": float("nan")}}},
         {"conformer_restraints_config": {"angle": {"slack": -1}}},
         {"conformer_restraints_config": {"chiral": {"weight": float("inf")}}},
         {"max_iter": -1},

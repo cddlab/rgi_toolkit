@@ -1,4 +1,4 @@
-"""Linear-angle stability, polymer torsions, and elemental VdW parity."""
+"""Linear-angle stability, ligand E/Z targets, and elemental VdW parity."""
 
 from __future__ import annotations
 
@@ -153,7 +153,7 @@ def test_azide_does_not_remove_isolated_or_conjugated_alkene_restraints():
     assert {(row[1], row[2]) for row in cistrans} == {(5, 6), (7, 8)}
 
 
-def test_ligand_sp2_uses_relaxed_coords_and_preserves_double_bond_ez(monkeypatch):
+def test_ligand_ez_uses_relaxed_coords(monkeypatch):
     from rgi_toolkit import featurizer
 
     ligand = _ligand("CC(=O)NC/C=C/C")
@@ -161,18 +161,13 @@ def test_ligand_sp2_uses_relaxed_coords_and_preserves_double_bond_ez(monkeypatch
     relaxed[4, 2] += 0.4
     monkeypatch.setattr(featurizer, "ff_relax", lambda *args, **kwargs: relaxed)
     config = {key: {"weight": 0} for key in ("bond", "angle", "chiral", "vdw")}
-    config["torsion"] = {"weight": 1}
     config["use_esd"] = True
     spec = build_spec([ligand], conformer_config=config)
-    assert 1 in spec.cistrans.period
-    assert 2 in spec.torsion.period
+    np.testing.assert_array_equal(spec.cistrans.period, 1)
     assert numpy_energy.total_energy(
         relaxed[spec.active_sites], numpy_energy.prepare_spec(spec)
     ) == pytest.approx(0, abs=1e-15)
-    assert np.all(
-        spec.torsion.weight[spec.torsion.period == 2]
-        == pytest.approx(1 / math.radians(5) ** 2)
-    )
+    assert np.all(spec.cistrans.weight == pytest.approx(1 / math.radians(5) ** 2))
 
 
 @pytest.mark.parametrize("element", range(1, 119))

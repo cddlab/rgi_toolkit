@@ -231,7 +231,7 @@ def _validate_one(location: str, cfg: dict, enclosing: dict, *, base_dir=None) -
     conf = rc.conformer_config
     conf_terms = [
         t
-        for t in ("bond", "angle", "chiral", "cistrans", "torsion", "vdw")
+        for t in ("bond", "angle", "chiral", "cistrans", "vdw")
         if conformer_weight(conf, t) > 0
     ]
     if conf_terms:

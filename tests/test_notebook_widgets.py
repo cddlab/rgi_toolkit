@@ -70,7 +70,7 @@ def test_five_types_repeated_entries_and_conformer_defaults():
     assert len(result["angle_restraints_config"]) == 1
     assert len(result["custom_restraints_config"]) == 1
     assert "plane" not in result["conformer_restraints_config"]
-    assert result["conformer_restraints_config"]["torsion"]["weight"] == 0
+    assert "torsion" not in result["conformer_restraints_config"]
     assert result["conformer_restraints_config"]["bond"]["weight"] == 1
     assert result["conformer_restraints_config"]["vdw"]["mode"] == "intermolecular"
     assert editor.get_conformer_chains() == "A,C"

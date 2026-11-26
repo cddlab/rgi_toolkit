@@ -87,32 +87,24 @@ class ChiralArrays:
 
 
 @dataclass
-class TorsionArrays:
-    """Periodic flat-bottomed dihedral restraints (padded), ordered i-j-k-l.
+class CisTransArrays:
+    """Ligand acyclic double-bond E/Z restraints (padded), ordered i-j-k-l.
 
-    The j-k pair is the axis. Deviations wrap by the number of equivalent wells
-    in period and divide back by that period, preserving angular ESD units.
+    The j-k pair is the axis and targets come from the reference conformer.
+    Deviations wrap by the number of equivalent wells in period and divide back
+    by that period; built-in rows use period 1 to retain the input stereoisomer.
     """
 
-    idx: np.ndarray  # (n_torsion, 4) int
-    phi0: np.ndarray  # (n_torsion,) target torsion in radians
-    slack: np.ndarray  # (n_torsion,) radians
-    weight: np.ndarray  # (n_torsion,)
-    mask: np.ndarray  # (n_torsion,)
+    idx: np.ndarray  # (n_cistrans, 4) int
+    phi0: np.ndarray  # (n_cistrans,) target dihedral in radians
+    slack: np.ndarray  # (n_cistrans,) radians
+    weight: np.ndarray  # (n_cistrans,)
+    mask: np.ndarray  # (n_cistrans,)
     period: np.ndarray | None = None  # number of equivalent wells per full turn
 
     def __post_init__(self):
         if self.period is None:
             self.period = np.ones_like(self.mask, dtype=np.int64)
-
-
-@dataclass
-class CisTransArrays(TorsionArrays):
-    """Ligand acyclic double-bond E/Z restraints with reference targets.
-
-    Built-in E/Z rows use period 1 to retain the input stereoisomer. General
-    chi, omega and sp2 torsions are stored separately in RestraintSpec.torsion.
-    """
 
 
 @dataclass
@@ -449,7 +441,7 @@ class RestraintSpec:
     distance: DistanceArrays | None = None
     rmsd: RmsdArrays | None = None
     # centroid angle/dihedral restraints between atom GROUPS (distinct from the conformer
-    # angle/cistrans/torsion terms, which act on individual atoms). Each carries its own
+    # angle/cistrans terms, which act on individual atoms). Each carries its own
     # per-restraint start_sigma/stop_sigma like distance/rmsd.
     group_angle: GroupAngleArrays | None = None
     group_dihedral: GroupDihedralArrays | None = None
@@ -469,7 +461,6 @@ class RestraintSpec:
     custom: list = field(default_factory=list)
     peptide_states: PeptideStateArrays | None = None
     group_chiral: GroupChiralArrays | None = None
-    torsion: TorsionArrays | None = None
 
     def has_array_term(self, key: str) -> bool:
         """Return whether one registered array-backed term is active."""

@@ -36,7 +36,7 @@ always construct `CombinedRestraints()` directly.
 
 ## `finalize(coords, step)`
 - Runs only when `verbose`. Logs the per-term energy
-  `bond=.. angle=.. chiral=.. cistrans=.. torsion=.. vdw=.. distance=.. rmsd=..
+  `bond=.. angle=.. chiral=.. cistrans=.. vdw=.. distance=.. rmsd=..
   group_angle=.. group_dihedral=.. group_improper=.. group_chiral=.. <custom>=.. total=..`,
   so you can see how
   well each restraint type is satisfied in the final structure. The sum equals
@@ -130,7 +130,6 @@ restraints_config:
     angle:    {weight: 1.0}
     chiral:   {weight: 1.0}
     cistrans: {weight: 1.0}                          # cis/trans (E/Z): holds acyclic, non-aromatic double bonds at their reference torsion. ON by default; weight<=0 disables. optional slack (radians).
-    torsion: {weight: 0.0}                           # ligand torsions about acyclic sp2-sp2 single bonds (period 2); OFF by default. Set weight 1 to enable; optional slack (radians).
     vdw:      {weight: 1.0}                          # mode defaults to "intermolecular" (vs fixed background AND other restrained ligands); "both" adds intramolecular; runs on torch AND jax
   rmsd_restraints_config:           # Kabsch-superposed RMSD of a group toward a reference PDB
     - ref_pdb: "ref.pdb"            # required, OR ref_cif: "ref.cif" (mmCIF, mutually exclusive);

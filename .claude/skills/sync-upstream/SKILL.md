@@ -199,10 +199,10 @@ user which E2E fixture would confirm the hook still fires, and offer to submit i
 The cheapest fixture that proves the hook actually fires is the **fumarate conformer run**
 (`sbatch_{af3,chai,of3,esm}_plane.sh` + `input_*_plane.*`). Those fixtures set the conformer
 `plane` key, which v0.6.0 rejects with the develop-branch error, so remove that sub-block
-before submitting. One decisive line:
+(and any `torsion` sub-block) before submitting. One decisive line:
 
 ```
-built spec: n_active=8 bonds=7 angles=8 chirals=0 cistrans=1 torsion=0 ...
+built spec: n_active=8 bonds=7 angles=8 chirals=0 cistrans=1 ...
 [rgi_toolkit] finalize (step N): ... cistrans=0.00000 ... total=0.00000
 ```
 

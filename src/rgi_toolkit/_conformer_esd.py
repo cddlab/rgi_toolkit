@@ -13,7 +13,7 @@ import numpy as np
 
 BOND_ESD = 0.02  # Angstrom; Gemmi's coordinate-derived fallback.
 ANGLE_ESD = math.radians(3.0)  # Gemmi's 3-degree fallback, in internal units.
-CISTRANS_ESD = math.radians(5.0)  # Same approximation as other sp2 torsions.
+CISTRANS_ESD = math.radians(5.0)  # Approximate ligand E/Z dihedral uncertainty.
 
 
 def reference_chiral_esd(lengths, angles):

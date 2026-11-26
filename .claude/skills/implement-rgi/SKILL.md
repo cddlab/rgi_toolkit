@@ -25,8 +25,7 @@ satisfy user restraints. Seven built-in types:
 - **improper** / **chiral**: the ordered improper angle / signed volume of four
   group centroids.
 - **conformer**: a ligand's bond lengths, bond angles, chiral volumes, cis/trans
-  torsions, optional sp2-sp2 single-bond torsions (**torsion**), and non-bonded clashes
-  (**VdW**) pulled toward an ideal RDKit geometry (keeps the ligand chemically sensible
+  dihedrals, and non-bonded clashes (**VdW**) pulled toward an ideal RDKit geometry (keeps the ligand chemically sensible
   while the pocket forms). Conformer restraints apply to ligands only.
 - **RMSD**: a group's Kabsch-superposed RMSD toward a reference structure (PDB or mmCIF).
 
@@ -217,13 +216,13 @@ the setup spec counts (13); undeclared deps / CPU torch builds (14).
   jax agree on energy and gradient, so whichever backend the tool uses is sound.
 - **GPU (real device, usually via the tool's batch/sbatch harness)**:
   - **first, read the `setup` spec counts** (`built spec: n_active=.. bonds=.. angles=..
-    chirals=.. cistrans=.. torsion=.. distances=.. rmsd=.. group_angle=..
+    chirals=.. cistrans=.. distances=.. rmsd=.. group_angle=..
     group_dihedral=.. group_improper=.. group_chiral=.. vdw=.. custom=..`) and confirm
     the count is non-zero for every restraint type you requested — a type that built 0
     restraints reports a perfect `finalize` energy of `0.00000`, so near-zero energy
     alone does NOT prove a restraint is working (pitfall 13).
   - distance: the predicted structure's centroid distance reaches the target;
-  - conformer: spec counts non-zero AND `finalize` bond/angle/chiral/cistrans/torsion
+  - conformer: spec counts non-zero AND `finalize` bond/angle/chiral/cistrans
     energies are small, or the ligand RMSD differs between restraint-on and restraint-off runs;
   - batch: put two structures with *different* configs in one run and confirm
     each uses its own (the decisive test that there is no cross-contamination).

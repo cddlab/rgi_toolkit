@@ -258,19 +258,13 @@ def _lig_heavy(smi: str) -> LigandConf:
     )
 
 
-def test_ligand_cistrans_and_sp2_torsions():
-    """Fumarate has one E/Z double bond and four conjugated single-bond torsions."""
-    cfg = {"cistrans": {"weight": 1.0}, "torsion": {"weight": 1.0}}
-    spec = build_spec([_lig_heavy(r"OC(=O)/C=C/C(=O)O")], [], cfg)
+def test_ligand_cistrans_restrains_only_the_double_bond():
+    """Fumarate has one E/Z double bond; its conjugated single bonds stay free."""
+    spec = build_spec([_lig_heavy(r"OC(=O)/C=C/C(=O)O")], [], {"cistrans": {}})
     assert len(spec.cistrans.idx) == 1
-    assert len(spec.torsion.idx) == 4
     np.testing.assert_array_equal(spec.cistrans.period, [1])
-    np.testing.assert_array_equal(spec.torsion.period, [2, 2, 2, 2])
-    assert int(spec.torsion.idx.max()) < spec.n_active
-
-    # Torsion stays off when its weight is omitted.
-    off = build_spec([_lig_heavy(r"OC(=O)/C=C/C(=O)O")], [], {"cistrans": {}})
-    assert off.torsion is None and off.cistrans is not None
+    assert int(spec.cistrans.idx.max()) < spec.n_active
+    assert not hasattr(spec, "torsion")
 
 
 def _lig_heavy_at(smi: str, base: int, seed: int = 1) -> tuple[LigandConf, int]:
@@ -367,7 +361,7 @@ def test_vdw_mode_ligand_protein_removed():
         build_spec([lcA], [], {"vdw": {"weight": 1.0, "mode": "ligand_protein"}})
 
 
-@pytest.mark.parametrize("term", ["bond", "angle", "chiral", "cistrans", "torsion"])
+@pytest.mark.parametrize("term", ["bond", "angle", "chiral", "cistrans"])
 @pytest.mark.parametrize("default", [0.0, 0.05])
 def test_conf_slack_null_handling_uniform(term, default):
     """Omitted/null slack uses each term's default; an explicit zero stays zero.

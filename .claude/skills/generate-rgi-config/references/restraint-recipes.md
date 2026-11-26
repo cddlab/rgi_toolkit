@@ -103,30 +103,26 @@ group; explicit indices may select prediction groups only.
 ## 3. Conformer — "keep the ligand chemically sensible"
 
 Holds a **ligand** near its ideal RDKit geometry while the pocket forms: bond lengths,
-bond angles, chirality (`chiral`), cis/trans of double bonds (`cistrans`), optional
-torsions about acyclic sp2-sp2 single bonds (`torsion`), and clash avoidance (`vdw`). It is a
-single dict (not a list).
+bond angles, chirality (`chiral`), cis/trans of double bonds (`cistrans`), and clash
+avoidance (`vdw`). It is a single dict (not a list).
 
 > "Don't let the bound ATP distort into a weird shape."
 
 ```yaml
 conformer_restraints_config:
   start_sigma: 1            # often applied late, once the pocket exists (optional)
-  # torsion: {weight: 1.0}  # OFF by default; ligand torsions about acyclic sp2-sp2 single bonds
 ```
 
 An empty conformer block enables bond/angle/chiral/cistrans/vdw at weight 1.
 VdW defaults to `mode: intermolecular` in version 0.3.0; set `mode: both` to include
 intramolecular contacts or `mode: intramolecular` to use only those contacts. Omit their
 sub-blocks unless overriding values; disable unwanted terms explicitly with weight 0.
-Torsion stays off even with an empty sub-block and requires an explicit positive weight.
 
 > ⚠ **A conformer block does nothing without the per-ligand opt-in flag** (placement
 > differs per tool — see `tools.md`). This is the single most common silent no-op. Always
 > write the opt-in alongside the block.
 
-Ligand `cistrans` covers acyclic non-aromatic double bonds; `torsion` covers acyclic
-single sp2-sp2 bonds. Both require real bond orders. Conformer restraints apply to ligands
+Ligand `cistrans` covers acyclic non-aromatic double bonds and requires real bond orders. Conformer restraints apply to ligands
 only; an opt-in on a protein, DNA or RNA chain raises at setup. Report the built spec's
 counts, which depend on the modeled atoms and reference relaxation.
 

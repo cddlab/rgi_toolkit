@@ -30,8 +30,7 @@ RGI-toolkit provides eight restraint types:
 - **Improper**: the ordered improper angle of four group centroids.
 - **Chiral**: the signed volume of four group centroids.
 - **Reference RMSD**: the superposed RMSD to one or more PDB/mmCIF references.
-- **Ligand conformer**: ligand bond, angle, chiral, cis/trans and VdW terms, plus an
-  optional sp²–sp² torsion term.
+- **Ligand conformer**: ligand bond, angle, chiral, cis/trans and VdW terms.
 - **Custom**: differentiable energies written as expressions or Python functions
   over named atom selections.
 

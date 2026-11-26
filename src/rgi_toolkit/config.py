@@ -77,7 +77,7 @@ RESTRAINT_SECTIONS = tuple(route.section for route in _ENTRY_ROUTES) + (
 # Experimental sections kept on the develop branch.
 REMOVED_SECTIONS = ("plane_restraints_config", "base_pair_restraints_config")
 # Experimental conformer options kept on the develop branch.
-REMOVED_CONFORMER_KEYS = ("plane", "monomer_library")
+REMOVED_CONFORMER_KEYS = ("plane", "torsion", "monomer_library")
 
 
 def _entries(config: dict, section: str):
@@ -197,7 +197,6 @@ class RestraintsConfig:
             "angle",
             "chiral",
             "cistrans",
-            "torsion",
             "vdw",
             "relax_force_field",
             "use_esd",
@@ -215,7 +214,7 @@ class RestraintsConfig:
             )
         conformer_use_esd(conformer_config)
         validate_vdw_config(conformer_config)
-        for term in ("bond", "angle", "chiral", "cistrans", "torsion"):
+        for term in ("bond", "angle", "chiral", "cistrans"):
             block = conformer_config.get(term)
             if block is None:
                 continue

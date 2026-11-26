@@ -109,17 +109,16 @@ silent failures:
   `weight` is a *no-op* (it reaches the target exactly regardless) — don't present it as a
   strength knob there. See `docs/config.md` for the exact semantics.
 - **Ligand conformer terms**: an empty conformer block enables bond/angle/chiral/cistrans/vdw
-  at weight 1. `torsion` (ligand torsions about acyclic sp2-sp2 single bonds, period 2)
-  requires an explicit positive weight. Conformer restraints apply to ligands only; an
+  at weight 1. Conformer restraints apply to ligands only; an
   opt-in on a protein/DNA/RNA chain raises at setup. VdW uses RDKit elemental radii with
   `scale` default 0.775.
 - **Not in v0.6.0**: `plane_restraints_config`, `base_pair_restraints_config`, the conformer
-  `plane` and `monomer_library` keys, and the custom `plane()` function raise an error
+  `plane`, `torsion` and `monomer_library` keys, and the custom `plane()` function raise an error
   stating that they are experimental features on the `develop` branch. Do not write them.
 - **ESD switch**: `conformer_restraints_config.use_esd` is a boolean, default `false`.
-  Set `true` when requested to apply inverse-variance weights to all six conformer
+  Set `true` when requested to apply inverse-variance weights to all five conformer
   terms, using approximate reference ESDs (bond 0.02 A, angle 3 degrees, propagated chiral,
-  E/Z and torsion 5 degrees, VdW 0.2 A). ESD is relative strength, not a tolerance band;
+  E/Z 5 degrees, VdW 0.2 A). ESD is relative strength, not a tolerance band;
   do not copy ESD into `slack`. Targets, user weights, slack and topology are unchanged,
   and standalone and custom restraints are unaffected. The resulting raw energies have a
   different scale; compare geometric deviations, not just the two total energy values.

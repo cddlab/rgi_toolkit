@@ -14,8 +14,7 @@ Omitted keys fall back to their documented defaults. Unknown top-level keys and 
 keys raise an error. Unknown keys inside individual restraint entries are logged and ignored, so
 check their spelling against this page. Source of truth:
 `src/rgi_toolkit/{config,distance_restr_data,group_geom_restr_data,ref_geom_restr_data,ref_config,featurizer,rmsd_restr_data,pdb_ref,_align,selection}.py`.
-Ligand torsions use `_ligand_torsions.py`. Custom geometry is defined in
-`custom/vocabulary.py`.
+Custom geometry is defined in `custom/vocabulary.py`.
 
 ## Quick navigation
 
@@ -28,8 +27,7 @@ Ligand torsions use `_ligand_torsions.py`. Custom geometry is defined in
 - [Group improper](#improper_restraints_config-list) and [group chirality](#chiral_restraints_config-list)
 - [Conformer geometry and VdW](#conformer_restraints_config-single-dict)
 - [Ligand force-field selection](#ligand-force-field-selection)
-- [Ligand torsions](#ligand-torsion-term),
-  [ESD normalization](#esd-normalization-use_esd),
+- [ESD normalization](#esd-normalization-use_esd),
   and [VdW modes](#van-der-waals-repulsion)
 - [RMSD](#rmsd_restraints_config-list)
 - [Custom restraints](#custom_restraints_config-list)
@@ -165,7 +163,6 @@ themselves are shared across the batch.
 | conformer `angle` | `A` angle tuples | `O(A)` | `O(A)` | Each tuple gathers three atoms. |
 | conformer `chiral` | `C` chiral tuples | `O(C)` | `O(C)` | Each tuple gathers four atoms and evaluates one scalar triple product. |
 | conformer `cistrans` | `T` tuples per term | `O(T)` | `O(T)` | Each tuple gathers four atoms. |
-| conformer `torsion` | `T` tuples | `O(T)` | `O(T)` | Four-atom periodic torsions, separate from E/Z tuples. |
 | `rmsd_restraints_config` | `R` entries, maximum padded fit/calc widths `F` / `C` | `O(R(F + C))` | `O(R(F + C))` | One 3 x 3 Kabsch SVD per entry; it is not `O(F^3)` or `O(C^3)`. |
 | built-in `refN and ...` variant | total prediction/reference group atoms `G`, reference-fit atoms `F` | `O(G + F)` per reference access | `O(G + F)` | These entries use a closure. A configured fit recomputes a 3 x 3 Kabsch transform; without a fit the `F` term is absent. |
 | `custom_restraints_config` | `C_expr` = sum of the executed primitive/array costs | `O(C_expr)` | expression-dependent | Centroid geometry, `rg`, `kabsch`, and `rmsd` are linear in the selected group sizes; matrix decompositions are 3 x 3. Repeated calls are recomputed, and `where`/conditional expressions evaluate **both** branches. |
@@ -533,9 +530,7 @@ conformer_restraints_config: {}  # Enable the five default terms at weight 1.
 
 An omitted or null block disables conformer restraints. An empty or partial
 mapping enables bond, angle, chiral, cistrans, and VdW at weight 1 on opted-in
-ligands. **Torsion defaults to weight 0**, including when its sub-block is
-empty; give it a positive `weight` to enable it. Set a term's `weight` to zero
-to disable it. The shared `start_sigma` and `stop_sigma` keys control all
+ligands. Set a term's `weight` to zero to disable it. The shared `start_sigma` and `stop_sigma` keys control all
 conformer terms together; a shared step window is also supported.
 
 ### Reference geometry
@@ -558,7 +553,6 @@ used to evaluate predictions.
 | `angle` | `weight` (1.0), `slack` (0.0 rad) | Bond angles toward reference values |
 | `chiral` | `weight` (1.0), `slack` (0.0 Å³) | Signed chiral volumes toward reference values |
 | `cistrans` | `weight` (1.0), `slack` (0.0 rad) | Dihedrals about acyclic double bonds toward reference E/Z geometry |
-| `torsion` | `weight` (0.0), `slack` (0.0 rad) | Ligand torsions about acyclic sp²–sp² single bonds |
 | `vdw` | `weight` (1.0), `mode` (`"intermolecular"`), `scale` (0.775), `dmax` (5.0 Å), `max_neighbors` (32), `neighbor_skin` (2.0 Å) | Repulsion within molecules, between molecules, or both; see the mode table below |
 
 ### Ligand force-field selection
@@ -619,7 +613,7 @@ source graph.
 
 ### Energy terms
 
-Bond, angle, chiral, cistrans, and torsion terms use squared deviations from
+Bond, angle, chiral, and cistrans terms use squared deviations from
 their reference values, with a symmetric interval of width `slack` on either
 side of the target where the loss is zero.
 
@@ -629,7 +623,6 @@ side of the target where the loss is zero.
 | `angle` | Bond angle in radians | Reference bond angle |
 | `chiral` | `(a1-a0) dot ((a2-a0) cross (a3-a0))` | Reference signed volume, without division by six |
 | `cistrans` | Dihedral in radians about an acyclic double bond | Reference dihedral; the deviation wraps to `[-pi, pi]` |
-| `torsion` | Dihedral in radians about an acyclic sp²–sp² single bond | Reference dihedral with period 2 |
 
 Cumulated double bonds, such as those in allenes, are excluded from cistrans
 restraints because the linear endpoint does not define the required dihedral.
@@ -639,38 +632,14 @@ With nonzero slack the residual is
 `max(2*sin((pi-theta)/2) - 2*sin(slack/2), 0)`. Bond norms in the cosine
 denominator have a 0.02 Å floor. Group-angle and custom-angle terms are unchanged.
 
-### Ligand torsion term
-
-Conformer `torsion` is separate from `cistrans`:
-
-- `cistrans` preserves ligand acyclic double-bond E/Z geometry with period 1.
-- `torsion` restrains ligand dihedrals about acyclic single bonds whose two
-  atoms are both sp² hybridized, such as conjugated single bonds. Each quartet
-  takes its target from the prepared reference conformer and uses period 2.
-- Other rotatable bonds are not restrained. Like `cistrans`, the term requires
-  real bond orders.
-
-For period `p`, the signed deviation is `wrap(p * (phi - phi0)) / p`.
-The squared penalty then applies the symmetric `torsion.slack` interval in
-**radians**. A period of 2 admits two equivalent wells per full turn.
-
-Enable the optional term explicitly:
-
-```yaml
-conformer_restraints_config:
-  torsion: {weight: 1.0, slack: 0.0}
-```
-
-The five default terms remain enabled in this example.
-
 ### ESD normalization (`use_esd`)
 
 `use_esd` is a strict boolean, default **false**. With `false`, the configured
 weights multiply squared residuals without inverse-variance scaling. With
 `true`, conformer weights become `weight / ESD**2` using approximate
 reference-derived ESDs: bond 0.02 Å, angle 3°, chiral volume propagated from
-those bond and angle ESDs, cistrans 5°, torsion 5°, and VdW 0.2 Å. This applies
-to all six conformer terms but not to standalone or custom restraints. ESD is
+those bond and angle ESDs, cistrans 5°, and VdW 0.2 Å. This applies
+to all five conformer terms but not to standalone or custom restraints. ESD is
 an estimated standard deviation, **not slack**; it does not create a
 zero-penalty interval or change targets or activation windows.
 
@@ -1157,6 +1126,7 @@ polymer-chain opt-in when a conformer term is enabled.
 | Standalone best-fit-plane restraints, including reference-anchored planes | `plane_restraints_config` |
 | Nucleic-acid Watson–Crick base-pair macro | `base_pair_restraints_config` |
 | Conformer best-fit-plane term | `conformer_restraints_config.plane` |
+| Conformer torsion term (ligand sp²–sp² single bonds; polymer chi and omega) | `conformer_restraints_config.torsion` |
 | CCP4 monomer-library targets for polymers | `conformer_restraints_config.monomer_library` |
 | Best-fit-plane function in custom restraints | `plane()` in an `energy` formula, or `ctx.plane(...)` |
 | Protein, DNA, and RNA conformer restraints, including residue-link geometry and side-chain or backbone torsions | `conformer_restraints: true` on a protein, DNA, or RNA chain |

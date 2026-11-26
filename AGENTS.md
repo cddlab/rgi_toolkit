@@ -90,12 +90,11 @@ Design = **3 layers + autodiff + static shapes + GPU-complete optimization**:
    ops facade; `energy/{numpy,torch,jax}_energy.py` are thin public API adapters. The
    single `energy/_terms.py` `TermDef` registry drives spec packing, dispatch, gating,
    and breakdown for
-   `bond/angle/chiral/cistrans/torsion/vdw/distance/rmsd/group_angle/group_dihedral/group_improper/group_chiral`
-   (cistrans = ligand acyclic double-bond E/Z; torsion = ligand torsions about acyclic
-   sp2-sp2 single bonds, period 2, opt-in/off by default; rmsd = Kabsch-superposed RMSD toward
+   `bond/angle/chiral/cistrans/vdw/distance/rmsd/group_angle/group_dihedral/group_improper/group_chiral`
+   (cistrans = ligand acyclic double-bond E/Z; rmsd = Kabsch-superposed RMSD toward
    a target, fit/calc separable; `group_angle`/`group_dihedral`/`group_improper` = the
    angle/dihedral/improper of 3/4 atom GROUPS' centroids — the angular analogue of the
-   centroid-distance restraint, distinct from the per-atom `angle`/`cistrans`/`torsion`
+   centroid-distance restraint, distinct from the per-atom `angle`/`cistrans`
    conformer terms; `group_chiral` = the signed volume of four group centroids — every path,
    including custom/reference restraints, uses the same stop-gradient Kabsch primitive).
    `prepare_spec(spec)` → backend arrays;
@@ -240,24 +239,23 @@ Design = **3 layers + autodiff + static shapes + GPU-complete optimization**:
 #### `featurizer.py`
 
 An empty conformer block enables bond/angle/chiral/cistrans/vdw at weight 1; absent/null
-blocks disable the layer. Torsion defaults to 0 even with an empty sub-block. Conformer
+blocks disable the layer. Conformer
 restraints are ligand-only in v0.6.0: when a conformer term is enabled,
 `CombinedRestraints.setup` raises if a protein/DNA/RNA `AtomRecord` carries
-`conformer_restraints` (polymer geometry, the monomer library, the conformer `plane` term,
-standalone planes and the base-pair macro remain experimental on the `develop` branch).
+`conformer_restraints` (polymer geometry, the monomer library, the conformer `plane` and
+`torsion` terms, standalone planes and the base-pair macro remain experimental on the
+`develop` branch).
 `conformer_restraints_config.use_esd` is a strict boolean (default `false`); `true`
-applies ESD inverse-variance factors to all six conformer terms at spec packing,
-including the approximate torsion and static/dynamic VdW paths. Targets, slack,
+applies ESD inverse-variance factors to all five conformer terms at spec packing,
+including the static/dynamic VdW paths. Targets, slack,
 topology, gates and invalid-ESD handling remain unchanged. Standalone/custom restraints
 are independent.
 
 `build_spec(ligand_confs, distance_restraints, conformer_config,
 elements, conf_start_sigma, rmsd_restraints)` — the single place RDKit mols become bond/angle/
-chiral/cistrans/torsion restraints (global indices, multi-ligand) and the dynamic
+chiral/cistrans restraints (global indices, multi-ligand) and the dynamic
 fixed-background `VdwConfig` is assembled. Cis/trans E/Z detection keys on
-acyclic, non-aromatic `BondType.DOUBLE` bonds and keeps period 1. `_ligand_torsions.py`
-adds period-2 torsions about acyclic sp2-sp2 single bonds, with approximate 5-degree ESD,
-from the same relaxed reference. They need real bond orders, which every tool supplies — chai via its adapter's
+acyclic, non-aromatic `BondType.DOUBLE` bonds and keeps period 1. It needs real bond orders, which every tool supplies — chai via its adapter's
 source-SMILES path (`chai/adapter.py` `_mol_from_smiles`, complete graph), the
 geometry-perceived fallback (no SMILES) being all-single so `cistrans=0`.
 `_residue_templates.py` holds RDKit standard-residue templates; they supply polymer
@@ -272,12 +270,12 @@ runs only when the mol has an aromatic or DOUBLE bond — the proxy for "real bo
 relaxing an all-single
 chai/esmfold2 mol would collapse aromatic rings to ~1.5 Å — and an explicit `mmff*` **raises**
 where `uff` silently skips; (2) changing the force field changes target VALUES only:
-bonds/angles/chirals/cistrans/torsion are topology-derived and their counts must not move.
+bonds/angles/chirals/cistrans are topology-derived and their counts must not move.
 `relax=False` remains a separate structural switch and is never affected by the force-field choice.
 
 With `use_esd: true`, `_conformer_esd.py` supplies Gemmi-style coordinate-fallback ESDs
 (bond 0.02 A, angle 3 degrees), propagates reference chiral ESDs through the same three-bond /
-three-angle formula, and uses approximate ligand E/Z and sp2-torsion 5-degree ESDs; VdW uses
+three-angle formula, and uses an approximate ligand E/Z 5-degree ESD; VdW uses
 0.2 A. ESD means inverse-variance weight, **not slack**: explicit slack, reference targets,
 periods, term activation and optimizer defaults stay independent of normalization, and
 reference slack defaults to 0 for all terms, including chiral. Invalid active reference ESDs
@@ -294,7 +292,7 @@ norm floor live only in `energy/_kernels.py`, not the group/custom geometry prim
 `resolve_restraints_config(config, base_dir=...)` expands root/section `config_path` JSON/YAML references. Paths in external files are file-relative; Chai extracts its opt-in map after expansion. `RestraintsConfig.from_dict()` parses the shared
 `restraints_config` (one source of truth for boltz YAML / protenix JSON / AF3).
 `REMOVED_SECTIONS` (`plane_restraints_config`, `base_pair_restraints_config`) and
-`REMOVED_CONFORMER_KEYS` (`plane`, `monomer_library`) raise
+`REMOVED_CONFORMER_KEYS` (`plane`, `torsion`, `monomer_library`) raise
 `_config_util.removed_feature_error`, which states that the feature is not part of v0.6.0
 and is experimental on the `develop` branch; the custom DSL and `ctx.plane` raise the same
 message for `plane()`.
@@ -499,7 +497,7 @@ below). All tools share sigma_data=16, so the value transfers.
 
 VdW is **not a separate restraint type** — it is the non-bonded term of the **conformer**
 restraint, configured under `conformer_restraints_config.vdw` (one of bond/angle/chiral/
-cistrans/torsion/vdw). `mode` selects the contact category (default `intermolecular`):
+cistrans/vdw). `mode` selects the contact category (default `intermolecular`):
 
 - **Intramolecular** (`mode: intramolecular`): clashes WITHIN one ligand. Static
   ligand pairs exclude all covalent 1-2/1-3/1-4 pairs, regardless of plane membership.

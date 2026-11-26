@@ -44,14 +44,14 @@ def removed_feature_error(key: str, context: str = "") -> ValueError:
 
 
 def conformer_weight(config: dict | None, key: str) -> float:
-    """Five default-on terms; torsion requires a positive weight.
+    """Return one conformer term weight; every term defaults to 1.
 
     None disables the entire conformer layer; an empty mapping enables defaults.
     An explicit null weight disables one term, as does any nonpositive value.
     """
     if config is None:
         return 0.0
-    weight = (config.get(key) or {}).get("weight", 0.0 if key == "torsion" else 1.0)
+    weight = (config.get(key) or {}).get("weight", 1.0)
     return 0.0 if weight is None else float(weight)
 
 

@@ -1,12 +1,11 @@
 """Build a backend-agnostic ``RestraintSpec`` from ligand conformers + distances.
 
-This is the single place where conformer restraints (bond/angle/chiral/cistrans/
-torsion) are derived from RDKit mols. Each ligand supplies its own
+This is the single place where conformer restraints (bond/angle/chiral/cistrans)
+are derived from RDKit mols. Each ligand supplies its own
 ``global_indices``, so multiple ligands produce non-colliding restraints.
 
 Flow:
-  1. extract bond/angle/chiral/cistrans/torsion restraints per ligand in GLOBAL atom
-     indices,
+  1. extract bond/angle/chiral/cistrans restraints per ligand in GLOBAL atom indices,
   2. collect distance restraint atom groups (already resolved to global indices),
   3. active_sites = union of all referenced global atoms (sorted, unique),
   4. remap every index to a LOCAL index into active_sites and pack padded arrays.
@@ -16,7 +15,6 @@ from __future__ import annotations
 
 import itertools
 import logging
-from dataclasses import replace
 
 import numpy as np
 from rdkit import Chem
@@ -52,7 +50,6 @@ from rgi_toolkit.spec import (
     GroupImproperArrays,
     RestraintSpec,
     RmsdArrays,
-    TorsionArrays,
     VdwArrays,
     VdwConfig,
 )
@@ -112,10 +109,8 @@ def _extract_conformer(
     *,
     relax: bool = True,
     force_field: str = "uff",
-    extra_torsions: list | None = None,
 ):
     """Return bond/angle/chiral/cistrans restraint tuples in GLOBAL atom indices.
-    When supplied, extra_torsions collects general sp2 single-bond rows.
 
     ``relax=False`` skips force-field relaxation structurally; ``force_field`` is the
     user's ``conformer_restraints_config.relax_force_field.ligand`` choice.
@@ -168,11 +163,6 @@ def _extract_conformer(
                 stereo_mol,
                 force_field=ff if do_relax else "none",
             )
-
-        if extra_torsions is not None:
-            from rgi_toolkit._ligand_torsions import ligand_sp2_torsions
-
-            extra_torsions.extend(ligand_sp2_torsions([replace(lc, conf_coords=crds)]))
 
         for b in mol.GetBonds():
             ai, aj = b.GetBeginAtomIdx(), b.GetEndAtomIdx()
@@ -411,7 +401,7 @@ def _conf_weight(conformer_config: dict | None, key: str) -> float:
 def _conf_slack(conformer_config: dict | None, key: str, default: float) -> float:
     """Slack (flat-bottom half-width) of a conformer sub-term, with uniform null handling.
 
-    Shared by the conformer terms (bond/angle/chiral/cistrans/torsion) so the
+    Shared by the conformer terms (bond/angle/chiral/cistrans) so the
     omitted / explicit-0 / null cases can't drift between them: an OMITTED ``slack`` ->
     the per-term ``default``; an explicit ``slack: 0`` -> 0.0 (a hard, zero-width
     restraint, NOT the default); a ``slack: null`` -> the ``default`` (null is treated as
@@ -759,16 +749,12 @@ def build_spec(
     csl = _conf_slack(cfg, "chiral", 0.0)
     dw = _conf_weight(conformer_config, "cistrans")
     dsl = _conf_slack(cfg, "cistrans", 0.0)
-    tw = _conf_weight(conformer_config, "torsion")
-    tsl = _conf_slack(cfg, "torsion", 0.0)
     vdw_weight = _conf_weight(conformer_config, "vdw")
 
     relax_ff = parse_relax_force_field(cfg)
-    torsions = [] if tw > 0 else None
     bonds, angles, chirals, cistrans = _extract_conformer(
-        ligand_confs, force_field=relax_ff, extra_torsions=torsions
+        ligand_confs, force_field=relax_ff
     )
-    torsions = torsions or []
     # VdW covalent exclusions must survive even when bond/angle energy blocks are off.
     exclusion_bonds = list(bonds)
     # Drop disabled terms before collecting active atoms.
@@ -790,8 +776,6 @@ def build_spec(
         active.update((g0, g1, g2, g3))
     for g0, g1, g2, g3, _ in cistrans:
         active.update((g0, g1, g2, g3))
-    for row in torsions:
-        active.update(row.atoms)
     resolved_restraints = itertools.chain(
         distance_restraints,
         rmsd_restraints,
@@ -932,21 +916,6 @@ def build_spec(
             weight=np.full(len(cistrans), dw / CISTRANS_ESD**2 if use_esd else dw),
             mask=np.ones(len(cistrans)),
         )
-    torsion = None
-    if torsions:
-        torsion = TorsionArrays(
-            idx=np.array(
-                [[g2l[g] for g in row.atoms] for row in torsions], dtype=np.int64
-            ),
-            phi0=np.array([row.value for row in torsions]),
-            slack=np.full(len(torsions), tsl),
-            weight=inverse_variance_weights(
-                [row.esd for row in torsions], tw, "torsion", use_esd=use_esd
-            ),
-            mask=np.ones(len(torsions)),
-            period=np.array([row.period for row in torsions], dtype=np.int64),
-        )
-
     distance = (
         _build_distance_arrays(distance_restraints, g2l, conf_start_sigma)
         if distance_restraints
@@ -1045,7 +1014,6 @@ def build_spec(
         angle=angle,
         chiral=chiral,
         cistrans=cistrans_arr,
-        torsion=torsion,
         distance=distance,
         rmsd=rmsd,
         group_angle=group_angle,
@@ -1081,7 +1049,7 @@ def build_spec(
         )
     vdw_desc = "+".join(vdw_parts) if vdw_parts else "off"
     logger.info(
-        "built spec: n_active=%d bonds=%d angles=%d chirals=%d cistrans=%d torsion=%d "
+        "built spec: n_active=%d bonds=%d angles=%d chirals=%d cistrans=%d "
         "distances=%d rmsd=%d group_angle=%d group_dihedral=%d "
         "group_improper=%d group_chiral=%d "
         "vdw=%s custom=%d relax_ff=%s use_esd=%s",
@@ -1090,7 +1058,6 @@ def build_spec(
         len(spec.angle.idx) if spec.angle is not None else 0,
         len(spec.chiral.idx) if spec.chiral is not None else 0,
         len(spec.cistrans.idx) if spec.cistrans is not None else 0,
-        len(spec.torsion.idx) if spec.torsion is not None else 0,
         len(distance_restraints),
         len(rmsd_restraints),
         len(angle_restraints),
