@@ -391,7 +391,7 @@ The measured quantity is the dihedral angle $\phi$ of the four centroids $c_1, c
 the axis through $c_2$ and $c_3$ (with $c_k$ the centroid of group $k$),
 
 ```math
-\phi = \mathrm{atan2}\big( (n_1 \times \hat{b}_2)\cdot n_2,\; n_1 \cdot n_2 \big)
+\phi = \mathrm{atan2}\big( (\hat{b}_2 \times n_1)\cdot n_2,\; n_1 \cdot n_2 \big)
 ```
 
 with the bond and normal vectors
@@ -404,7 +404,8 @@ b_1 = c_2 - c_1, \quad b_2 = c_3 - c_2, \quad b_3 = c_4 - c_3
 n_1 = b_1 \times b_2, \quad n_2 = b_2 \times b_3, \quad \hat{b}_2 = b_2 / \lVert b_2 \rVert
 ```
 
-This is the signed `atan2` convention (range $\pm 180^\circ$); it is penalised by
+This is the IUPAC sign convention used by RDKit and PyMOL (range $\pm 180^\circ$); releases before
+v0.6.0 used the opposite sign, so signed targets written for them must be negated. It is penalised by
 $`E = \sum w\,\delta^2(\phi)`$ (see Penalty shapes). The `harmonic` shape is **periodicity-safe**: the
 deviation $\phi - t$ is wrapped to $[-180^\circ, 180^\circ]$ before squaring, so e.g. $+179^\circ$
 and $-179^\circ$ count as a $2^\circ$ difference. The `flat-bottomed` shapes use the raw angle and

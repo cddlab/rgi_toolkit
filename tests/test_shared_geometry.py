@@ -187,3 +187,17 @@ def test_custom_penalties_use_shared_type_code_semantics(type_code):
         else V.flat_bottomed2(ops, value, target2)
     )
     np.testing.assert_allclose(common, custom, atol=0.0, rtol=0.0)
+
+
+def test_dihedral_sign_matches_rdkit():
+    from rdkit import Chem
+    from rdkit.Chem import AllChem, rdMolTransforms
+
+    mol = Chem.AddHs(Chem.MolFromSmiles("CCCC"))
+    AllChem.EmbedMolecule(mol, randomSeed=3)
+    conformer = mol.GetConformer()
+    for target in (-120.0, -60.0, 60.0, 120.0):
+        rdMolTransforms.SetDihedralDeg(conformer, 0, 1, 2, 3, target)
+        points = conformer.GetPositions()[:4]
+        value = np.degrees(G.dihedral_points(get_ops("numpy"), *points))
+        assert abs(value - rdMolTransforms.GetDihedralDeg(conformer, 0, 1, 2, 3)) < 1e-6

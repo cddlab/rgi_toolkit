@@ -344,7 +344,7 @@ def torsion(points):
     first, second = points[0] - points[1], points[3] - points[2]
     first -= (first @ axis) * axis
     second -= (second @ axis) * axis
-    return np.arctan2(-axis @ np.cross(first, second), first @ second)
+    return np.arctan2(axis @ np.cross(first, second), first @ second)
 
 
 def plane_rms(points):

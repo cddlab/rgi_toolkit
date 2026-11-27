@@ -36,12 +36,12 @@ def chiral_points(ops, center, first, second, third):
 
 
 def dihedral_points(ops, p0, p1, p2, p3):
-    """Signed ordered torsion in radians about the p1-p2 axis."""
+    """Signed torsion in radians about the p1-p2 axis (IUPAC sign convention)."""
     b1, b2, b3 = p1 - p0, p2 - p1, p3 - p2
     n1 = ops.cross(b1, b2)
     n2 = ops.cross(b2, b3)
     b2_normalized = b2 / ops.sqrt(ops.sum(b2 * b2, axis=-1, keepdims=True) + EPS)
-    m1 = ops.cross(n1, b2_normalized)
+    m1 = ops.cross(b2_normalized, n1)
     x = ops.vdot(n1, n2)
     y = ops.vdot(m1, n2)
     x = ops.where((x == 0.0) & (y == 0.0), x + EPS, x)
