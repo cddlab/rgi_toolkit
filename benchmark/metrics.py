@@ -22,6 +22,19 @@ from common import coordinates
 from variants import model_id
 
 EZ_METHOD = "rdkit-3d-cip-v1"
+# The QBP construct differs from the 1GGG/1WDN crystal sequence at one site.
+MIN_REFERENCE_IDENTITY = 0.95
+
+
+def corresponding(pred_atoms, reference_atoms):
+    """Whether two CA lists pair residue by residue up to point substitutions."""
+    if len(pred_atoms) != len(reference_atoms) or not pred_atoms:
+        return False
+    same = sum(
+        a.res_name == b.res_name
+        for a, b in zip(pred_atoms, reference_atoms, strict=True)
+    )
+    return same / len(pred_atoms) >= MIN_REFERENCE_IDENTITY
 
 
 def selected(atoms, xyz, selection):
@@ -94,9 +107,7 @@ def state_metrics(atoms, xyz, job, config, folder):
         ref, reference_atoms = selected(
             ref_atoms, ref_xyz, entry["atom_selection_ref_calc"]
         )
-        if len(pred) != 220 or [a.res_name for a in pred_atoms] != [
-            a.res_name for a in reference_atoms
-        ]:
+        if len(pred) != 220 or not corresponding(pred_atoms, reference_atoms):
             raise ValueError(
                 "RMSD protocol requires the same 220 corresponding CA atoms"
             )

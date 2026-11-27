@@ -317,3 +317,15 @@ def test_conformer_manuscript_boolean_conversion_keeps_missing_values():
     assert row["match"] == 1
     assert row["ez_match"] is None
     assert row["clash_ok"] == 0
+
+
+def test_rmsd_correspondence_allows_the_qbp_point_substitution():
+    from metrics import corresponding
+
+    residues = [SimpleNamespace(res_name=name) for name in ["ALA", "LYS"] * 110]
+    substituted = list(residues)
+    substituted[18] = SimpleNamespace(res_name="LEU")
+    shifted = residues[1:] + residues[:1]
+    assert corresponding(residues, substituted)
+    assert not corresponding(residues, shifted)
+    assert not corresponding(residues, residues[:-1])
