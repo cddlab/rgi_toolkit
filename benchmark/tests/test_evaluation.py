@@ -8,7 +8,7 @@ import pytest
 from rdkit import Chem
 from test_workflow import write_cif
 
-from clashes import intermolecular, intramolecular
+from clashes import intermolecular, intramolecular, protein_mol
 from common import write_json
 from confidence import legacy_confidence, plddt, ptm
 from evaluate import evaluate, summarize
@@ -329,3 +329,10 @@ def test_rmsd_correspondence_allows_the_qbp_point_substitution():
     assert corresponding(residues, substituted)
     assert not corresponding(residues, shifted)
     assert not corresponding(residues, residues[:-1])
+
+
+def test_protein_mol_drops_the_predicted_ligand_chain(tmp_path):
+    path = tmp_path / "complex.cif"
+    write_cif(path, [("CA", "C", "A", 1, "ALA", (0, 0, 0)), ("C1", "C", "B", 1, "LIG", (5, 0, 0))])
+    mol = protein_mol(path)
+    assert [atom.GetPDBResidueInfo().GetResidueName().strip() for atom in mol.GetAtoms()] == ["ALA"]

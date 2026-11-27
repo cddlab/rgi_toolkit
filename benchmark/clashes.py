@@ -56,7 +56,8 @@ def protein_mol(path):
     structure = gemmi.read_structure(str(path))
     if not len(structure):
         raise ValueError("No structural model for intermolecular clash evaluation")
-    if "B" in structure[0]:
+    # gemmi.Model membership does not test chain names; look the ligand chain up.
+    if structure[0].find_chain("B") is not None:
         structure[0].remove_chain("B")
     structure.remove_hydrogens()
     mol = Chem.MolFromPDBBlock(
