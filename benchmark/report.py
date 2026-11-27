@@ -11,9 +11,21 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from clashes import PB_TEST_FIELDS
 from common import read_json, write_csv, write_json
 
-PASS_FIELDS = {"chiral_match", "ez_match", "clash_ok", "iclash_ok"}
+PASS_FIELDS = {
+    "chiral_match",
+    "ez_match",
+    "clash_ok",
+    "iclash_ok",
+    "ligand_rmsd_lt2",
+    "pb_valid",
+    "pb_valid_rmsd_lt2",
+    *PB_TEST_FIELDS,
+}
+# Job-level measurements are compared once per job, not once per sample.
+JOB_FIELDS = {"seconds", "seconds_per_sample", "peak_gpu_memory_mib"}
 LABELS = {
     "ideal_bond_rms_A": "Bond RMS deviation from ideal (Å)",
     "ideal_angle_rms_deg": "Angle RMS deviation from ideal (degrees)",
@@ -25,6 +37,9 @@ LABELS = {
     "ez_match": "E/Z agreement rate",
     "clash_ok": "Protein-ligand clash pass rate",
     "iclash_ok": "Internal clash pass rate",
+    "ligand_rmsd_lt2": "Pocket-aligned ligand RMSD < 2 Å rate",
+    "pb_valid": "PB-valid rate",
+    "pb_valid_rmsd_lt2": "PB-valid and ligand RMSD < 2 Å rate",
     "clash_rel": "Minimum protein-ligand distance / VdW radius sum",
     "clash_min": "Minimum protein-ligand distance (Å)",
     "iclash_rel": "Minimum internal distance / DG lower bound",
@@ -42,7 +57,12 @@ LABELS = {
     "absolute_error": "Absolute restraint error",
     "absolute_error_1": "Open-reference RMSD error (Å)",
     "absolute_error_2": "Closed-reference RMSD error (Å)",
+    "seconds": "Wall time per job (s)",
+    "seconds_per_sample": "Wall time per sample (s)",
+    "peak_gpu_memory_mib": "Peak GPU memory per job (MiB)",
 }
+# Reported in comparison.csv without a separate figure.
+TABLE_ONLY = tuple(PB_TEST_FIELDS)
 STATE_VALUES = {
     "distance": "distance_A",
     "angle": "angle_deg",
@@ -66,13 +86,21 @@ def numeric(row, key):
     return number if np.isfinite(number) else None
 
 
+def per_job(members):
+    first = {}
+    for row in members:
+        first.setdefault(row.get("id"), row)
+    return list(first.values())
+
+
 def comparison_rows(rows):
     groups = defaultdict(list)
     for row in rows:
         groups[(row["model"], row["arm"])].append(row)
     output = []
-    for (model, arm), members in sorted(groups.items()):
-        for key in LABELS:
+    for (model, arm), group in sorted(groups.items()):
+        for key in (*LABELS, *TABLE_ONLY):
+            members = per_job(group) if key in JOB_FIELDS else group
             values = [v for row in members if (v := numeric(row, key)) is not None]
             if not any(key in row for row in members):
                 continue
@@ -123,7 +151,8 @@ def report(root, output=None):
         groups[(row["model"], row["arm"])].append(row)
     for metric, label in LABELS.items():
         values, labels = [], []
-        for (model, arm), members in sorted(groups.items()):
+        for (model, arm), group in sorted(groups.items()):
+            members = per_job(group) if metric in JOB_FIELDS else group
             observed = [v for row in members if (v := numeric(row, metric)) is not None]
             if observed:
                 labels.append(f"{model}\n{arm}\nN={len(observed)}/{len(members)}")
@@ -203,7 +232,9 @@ def report(root, output=None):
         "",
         "Pass rates use measured, applicable cases only. N is reported with the planned count; blanks are never treated as passes. Protein comparison boxes pool targets; summary.csv retains each target separately.",
         "",
-        "Ligand RMSD is aligned on ligand atoms. It does not measure receptor-aligned binding-pose recovery.",
+        "Rows are diffusion samples; entries.csv aggregates the samples of each job. Wall time and peak GPU memory are counted once per job.",
+        "",
+        "ligand_rmsd_A is the pocket-aligned pose RMSD; ligand_fit_rmsd_A is aligned on ligand atoms.",
         "",
         f"Explicitly skipped evaluations: {', '.join(provenance['skipped']) or 'none'}.",
         "",

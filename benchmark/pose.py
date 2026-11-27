@@ -130,7 +130,7 @@ def check_reference_frame(graph, crystal_sdf, native_sdf):
     return error
 
 
-def ligand_pose_metrics(mol, job, folder):
+def ligand_pose_metrics(mol, job, folder, prediction=None):
     if not job.get("receptor"):
         raise ValueError("Missing receptor reference; prepare the run with pose inputs")
     receptor = folder / job["receptor"]
@@ -141,9 +141,8 @@ def ligand_pose_metrics(mol, job, folder):
     if job.get("reference_ligand"):
         check_reference_frame(mol, crystal_sdf, folder / job["reference_ligand"])
     crystal = ligand_coordinates(crystal_sdf, mol)
-    fit = protein_fit(
-        protein_ca(receptor), protein_ca(folder / "prediction.cif", "A"), crystal
-    )
+    prediction = prediction or folder / "prediction.cif"
+    fit = protein_fit(protein_ca(receptor), protein_ca(prediction, "A"), crystal)
     value = pose_rmsd(mol, crystal, mol.GetConformer().GetPositions(), *fit[:2])
     return {
         "ligand_rmsd_A": value,
