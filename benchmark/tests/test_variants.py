@@ -9,7 +9,7 @@ import pytest
 import yaml
 from rdkit import Chem
 from rdkit.Chem import AllChem
-from test_workflow import arguments, run_args, write_cif
+from test_workflow import ENGINE, arguments, run_args, write_cif
 
 from clashes import PB_FIELDS, PB_TEST_FIELDS, pb_valid, posebusters_checks
 from common import ROOT, protocol, raw_samples, read_json, verify_inputs, write_json
@@ -18,7 +18,15 @@ from inputs import write_input
 from models import command, provenance
 from prepare import prepare
 from resources import parse_compute_apps, process_tree
-from run import array_chunks, compress, run
+from run import (
+    array_chunks,
+    check_engine,
+    check_engines,
+    compress,
+    private_directory,
+    run,
+    runtime_for,
+)
 from variants import GUIDANCE, MODELS, SETTINGS
 
 SMILES = "C/C=C/C(=O)O"
@@ -43,7 +51,7 @@ def job(model, arm="rgi", **overrides):
 
 def test_conformer_protocol_uses_revised_vdw_and_no_plane():
     terms = protocol("conformer")["restraints"]["conformer_restraints_config"]
-    assert terms["vdw"] == {"weight": 1, "scale": 0.775}
+    assert terms["vdw"] == {"weight": 1, "mode": "intermolecular", "scale": 0.775}
     assert "plane" not in terms
 
 
@@ -310,7 +318,7 @@ def test_scratch_run_collects_every_sample_and_returns_only_outputs(
         )
     )
     (tmp_path / "python").touch()
-    software = {"python": "test"}
+    software = {"python": "test", **ENGINE}
     seen = {}
 
     def launch(command, log, environment, produce=3):
@@ -579,8 +587,9 @@ def test_incomplete_selection_and_submit_dry_run(tmp_path, capsys):
     assert len(sm89) == 2 and all("-p q1,q3,af3" in line for line in sm89)
     assert "RGI_BENCH_TASK_OFFSET=1" in sm89[1]
     assert "--dependency=afterany:JOB_OF_OFFSET_0" in sm89[1]
-    assert all("--array=0%1" in line for line in lines)
-    assert any("-p q4,maxq" in line and "chai-1" in line for line in lines)
+    assert all("--array=0%3" in line for line in sm89)
+    assert sum("--array=0%5" in line and "rf3" in line for line in lines) == 2
+    assert sum("--array=0%1" in line and "-p q4,maxq" in line for line in lines) == 2
     result = subprocess.run(
         [
             "bash",
@@ -597,9 +606,11 @@ def test_incomplete_selection_and_submit_dry_run(tmp_path, capsys):
         text=True,
         check=True,
     )
-    (line,) = [line.replace("\\", "") for line in result.stdout.splitlines()]
-    assert "-p maxq" in line and "--array=0-3%1" in line
-    assert line.rstrip().endswith("rf3,chai-1 --min-protein-length 100")
+    gpu, chai = [line.replace("\\", "") for line in result.stdout.splitlines()]
+    assert "-p maxq" in gpu and "--array=0-1%5" in gpu
+    assert "-p maxq" in chai and "--array=0-1%1" in chai
+    assert gpu.rstrip().endswith("rf3 --min-protein-length 100")
+    assert chai.rstrip().endswith("chai-1 --min-protein-length 100")
     result = subprocess.run(
         ["bash", str(ROOT / "slurm/submit.sh"), str(args.output), "-m", "nope"],
         capture_output=True,
@@ -677,3 +688,97 @@ def test_probe_records_the_imported_engine_source():
     versions = provenance()
     assert Path(versions["rgi_toolkit_source"]).name == "rgi_toolkit"
     assert "rgi_toolkit_commit" in versions
+
+
+def test_private_directories_refuse_links_and_tighten_modes(tmp_path):
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    (tmp_path / "link").symlink_to(target, target_is_directory=True)
+    with pytest.raises(ValueError, match="symbolic link"):
+        private_directory(tmp_path / "link")
+    shared = tmp_path / "shared"
+    shared.mkdir(mode=0o777)
+    shared.chmod(0o777)
+    assert private_directory(shared) == shared
+    assert shared.stat().st_mode & 0o777 == 0o700
+    assert private_directory(tmp_path / "new/cache").stat().st_mode & 0o077 == 0
+
+
+def test_scratch_and_cache_must_not_be_links(tmp_path):
+    from run import cache_environment, stage
+
+    target = tmp_path / "target"
+    target.mkdir()
+    (tmp_path / "scratch").symlink_to(target, target_is_directory=True)
+    with pytest.raises(ValueError, match="symbolic link"):
+        stage(tmp_path / "run", [], "toy", tmp_path / "scratch")
+    args = run_args(tmp_path, tmp_path / "runtime.yaml", cache_dir=tmp_path / "scratch")
+    with pytest.raises(ValueError, match="symbolic link"):
+        cache_environment(args)
+
+
+def test_runs_require_one_engine_source_for_every_model(tmp_path, monkeypatch):
+    check_engine(tmp_path, "rf3", ENGINE)
+    assert read_json(tmp_path / "engine.json")["model"] == "rf3"
+    check_engine(tmp_path, "bioemu2", dict(ENGINE))
+    with pytest.raises(ValueError, match="bioemu2 imports rgi_toolkit from /copy"):
+        check_engine(
+            tmp_path, "bioemu2", {**ENGINE, "rgi_toolkit_source": "/copy/rgi_toolkit"}
+        )
+    with pytest.raises(ValueError, match="dirty"):
+        check_engine(tmp_path, "mol-1", {**ENGINE, "rgi_toolkit_dirty": True})
+    with pytest.raises(ValueError, match="does not import"):
+        check_engine(tmp_path, "mol-1", {"python": "3.12"})
+
+    sources = {"rf3": ENGINE, "mol-1": {**ENGINE, "rgi_toolkit_commit": "def"}}
+    monkeypatch.setattr(
+        "run.probe", lambda command, env: sources[env["MODEL_UNDER_TEST"]]
+    )
+    monkeypatch.setattr(
+        "run.runtime_for",
+        lambda config, model, directory: {
+            "python": "python",
+            "env": {"MODEL_UNDER_TEST": model},
+        },
+    )
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    with pytest.raises(ValueError, match="different"):
+        check_engines(fresh, ["rf3", "mol-1"], {}, tmp_path)
+    assert not (fresh / "engine.json").exists()
+    assert set(check_engines(fresh, ["rf3"], {}, tmp_path)) == {"rf3"}
+
+
+def test_frozen_engine_runtime_example_covers_every_checkout(tmp_path, monkeypatch):
+    example = ROOT / "runtime.local.example.yaml"
+    config = yaml.safe_load(example.read_text())
+    assert {entry["checkout"] for entry in MODELS.values()} <= set(config)
+    for name in (
+        "BOLTZ_PYTHON",
+        "PROTENIX_PYTHON",
+        "ALPHAFOLD3_PYTHON",
+        "CHAI_PYTHON",
+        "OPENFOLD3_PYTHON",
+        "ESMFOLD2_PYTHON",
+        "OPENDDE_PYTHON",
+        "RF3_PYTHON",
+        "BIOEMU2_PYTHON",
+        "MOL1_PYTHON",
+        "INTELLIFOLD_PYTHON",
+    ):
+        monkeypatch.setenv(name, str(tmp_path / "python"))
+    (tmp_path / "python").touch()
+    for name in ("PROTENIX_ROOT", "ALPHAFOLD3_ROOT"):
+        monkeypatch.setenv(name, str(tmp_path))
+    (tmp_path / "runner").mkdir()
+    (tmp_path / "runner/inference.py").touch()
+    (tmp_path / "run_alphafold.py").touch()
+    for name in ("ALPHAFOLD3_MODEL_DIR", "INTELLIFOLD_MODEL_DIR"):
+        monkeypatch.setenv(name, str(tmp_path))
+    monkeypatch.setenv("RGI_ENGINE_SRC", "/frozen/src")
+    for model in MODELS:
+        runtime = runtime_for(config, model, ROOT)
+        assert runtime["env"]["PYTHONPATH"] == "/frozen/src"
+    monkeypatch.delenv("RGI_ENGINE_SRC")
+    with pytest.raises(ValueError, match="RGI_ENGINE_SRC"):
+        runtime_for(config, "rf3", ROOT)

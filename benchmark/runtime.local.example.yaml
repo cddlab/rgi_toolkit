@@ -1,0 +1,43 @@
+# Runtime settings that make every predictor import one frozen RGI engine.
+# Copy to runtime.local.yaml, set RGI_ENGINE_SRC to the src directory of a
+# frozen RGI-toolkit checkout (for example a Git worktree at the campaign
+# commit), and pass --runtime runtime.local.yaml. PYTHONPATH precedes the
+# packages installed in each environment, including installed copies.
+boltz_restr:
+  python: ${BOLTZ_PYTHON}
+  env: &engine
+    PYTHONPATH: ${RGI_ENGINE_SRC}
+protenix_restr:
+  python: ${PROTENIX_PYTHON}
+  script: ${PROTENIX_ROOT}/runner/inference.py
+  env: *engine
+alphafold3_restr:
+  python: ${ALPHAFOLD3_PYTHON}
+  script: ${ALPHAFOLD3_ROOT}/run_alphafold.py
+  model_dir: ${ALPHAFOLD3_MODEL_DIR}
+  env: *engine
+chai-lab_restr:
+  python: ${CHAI_PYTHON}
+  env: *engine
+openfold-3_restr:
+  python: ${OPENFOLD3_PYTHON}
+  env: *engine
+esm_restr:
+  python: ${ESMFOLD2_PYTHON}
+  env: *engine
+OpenDDE_restr:
+  python: ${OPENDDE_PYTHON}
+  env: *engine
+foundry_restr:
+  python: ${RF3_PYTHON}
+  env: *engine
+bioemu2_restr:
+  python: ${BIOEMU2_PYTHON}
+  env: *engine
+Mol-1_restr:
+  python: ${MOL1_PYTHON}
+  env: *engine
+IntelliFold_restr:
+  python: ${INTELLIFOLD_PYTHON}
+  model_dir: ${INTELLIFOLD_MODEL_DIR}
+  env: *engine

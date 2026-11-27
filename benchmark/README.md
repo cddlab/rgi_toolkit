@@ -148,8 +148,8 @@ from one predictor process. Guidance arms run only for the seven variants with
 native guidance. Use `--arms off g-only rgi rgi+g` to include the combination.
 The same system, seed, and sample count are used across conformer arms. Native
 guidance cannot be selected through runtime `args`. The conformer RGI protocol
-uses bond, angle, chirality, cis/trans, and van der Waals terms (`vdw` scale 0.775,
-default mode `both`) from sigma 1.0 with 100 CG iterations.
+uses bond, angle, chirality, cis/trans, and intermolecular van der Waals terms
+(`vdw` mode `intermolecular`, scale 0.775) from sigma 1.0 with 100 CG iterations.
 
 Protein defaults are `vanilla ms rgi` with one sample per job. RGI uses nine seeds
 (0–8) for each of five targets, giving **45 predictions per model**. Vanilla uses 45
@@ -214,7 +214,24 @@ paths are relative to that YAML file. The examples assume sibling checkouts.
 | `IntelliFold_restr` | `INTELLIFOLD_PYTHON=../../IntelliFold_restr/.venv/bin/python` | `INTELLIFOLD_MODEL_DIR` |
 
 Optional variables are inherited from the calling environment and recorded in each
-job receipt. Native CLI `args` and `env` are optional entries per model. Paths
+job receipt.
+
+Predictor environments may install the RGI engine differently: as an editable
+checkout or as a fixed copy. To make every model import one frozen engine, copy
+`runtime.local.example.yaml` to `runtime.local.yaml`, set `RGI_ENGINE_SRC` to the
+`src` directory of a fixed RGI-toolkit checkout, for example a Git worktree at the
+campaign commit, and pass `--runtime runtime.local.yaml`. Its `env` entry sets
+`PYTHONPATH` for every model, which takes precedence over installed copies. Check
+the result before submitting:
+
+```bash
+uv run python run.py runs/conformer --runtime runtime.local.yaml --check-engines
+```
+
+`--check-engines` probes each model of the run and fails unless all import
+`rgi_toolkit` from the same directory, commit, and modification state. During
+execution, the first probe writes these to `RUN/engine.json`, and any model that
+imports a different engine fails before inference. Native CLI `args` and `env` are optional entries per model. Paths
 inside extra CLI arguments are interpreted from the job directory; for IntelliFold
 they are passed to its AlphaFold3 engine. JAX variants run with
 `XLA_PYTHON_CLIENT_PREALLOCATE=false`, so their peak memory reflects use rather
@@ -272,7 +289,7 @@ sample count.
 
 ### Slurm arrays
 
-`slurm/submit.sh RUN` submits one array per partition list, with one task per job:
+`slurm/submit.sh RUN` submits one array per model class, with one task per job:
 
 ```bash
 slurm/submit.sh runs/conformer --dry-run            # print the sbatch commands
@@ -282,30 +299,34 @@ slurm/submit.sh runs/conformer -s "--max-protein-length 700"  # size-selected jo
 slurm/submit.sh runs/conformer --incomplete --large-memory    # memory reruns
 ```
 
-Arrays are split into chunks of `RGI_BENCH_ARRAY_CHUNK` tasks (default 1000, below
-Slurm's default `MaxArraySize` of 1001); the chunks of one partition list run one
-after another through `afterany` dependencies. `--incomplete` submits only jobs
-without a receipt and passes `--retry-incomplete` to them.
+Partition lists and the number of concurrently running tasks are site defaults
+set per class:
 
-Each task runs `run.py RUN --model ... --task $SLURM_ARRAY_TASK_ID --scratch ...`
-through `slurm/array.sh` in `${RGI_BENCH_SCRATCH:-${TMPDIR:-/tmp}/$USER}`, removes
-its scratch directory on exit, and keeps compilation caches in
-`RGI_BENCH_CACHE` (default `rgi-bench-cache` in the same directory). Logs go to
-`RUN/logs/`. The default throttle is one running task per array (`-t`).
-The partition lists are site defaults:
+| Class | Variants | Partitions (variable) | Tasks (variable) | Reason |
+|---|---|---|---|---|
+| `sm89` | `protenix-v2`, `protenix-v1`, `opendde-v1` | `q1,q3,af3` (`RGI_BENCH_SM89_PARTITIONS`) | 3 (`RGI_BENCH_SM89_THROTTLE`) | Protenix silently returns non-finite coordinates on Blackwell GPUs; the OpenDDE environment is validated on SM 8.9 |
+| `chai` | `chai-1` | `q4,maxq` (`RGI_BENCH_CHAI_PARTITIONS`) | 1 (`RGI_BENCH_CHAI_THROTTLE`) | Some conformer systems need more than 24 GiB |
+| `esm` | `esmfold2` | `maxq` (`RGI_BENCH_ESM_PARTITIONS`) | 1 (`RGI_BENCH_ESM_THROTTLE`) | 20-loop inference of large systems needs more than 32 GiB |
+| `gpu` | all others | `q1,q3,af3,q4,maxq` (`RGI_BENCH_GPU_PARTITIONS`) | 5 (`RGI_BENCH_GPU_THROTTLE`) | — |
 
-| Variants | Variable | Default | Reason |
-|---|---|---|---|
-| `protenix-v2`, `protenix-v1`, `opendde-v1` | `RGI_BENCH_SM89_PARTITIONS` | `q1,q3,af3` | Protenix silently returns non-finite coordinates on Blackwell GPUs; the OpenDDE environment is validated on SM 8.9 |
-| `chai-1` | `RGI_BENCH_CHAI_PARTITIONS` | `q4,maxq` | Some conformer systems need more than 24 GiB |
-| `esmfold2` | `RGI_BENCH_ESM_PARTITIONS` | `maxq` | 20-loop inference of large systems needs more than 32 GiB |
-| all others | `RGI_BENCH_GPU_PARTITIONS` | `q1,q3,af3,q4,maxq` | — |
-
+The defaults run at most 10 tasks at once; `-t` sets one value for every class.
 `--large-memory` uses `RGI_BENCH_LARGE_PARTITIONS` (default `maxq`) for every
-selected variant, for reruns after out-of-memory failures; `-p` sets one list
-directly. Size options given with `-s` select the counted and submitted jobs
-consistently. Extra `sbatch` options can be given in `RGI_BENCH_SBATCH_ARGS`, and
+class, for reruns after out-of-memory failures; `-p` sets one list directly.
+Size options given with `-s` select the counted and submitted jobs consistently.
+Arrays are split into chunks of `RGI_BENCH_ARRAY_CHUNK` tasks (default 1000, below
+Slurm's default `MaxArraySize` of 1001); the chunks of one class run one after
+another through `afterany` dependencies, so the throttle bounds the class.
+`--incomplete` submits only jobs without a receipt and passes `--retry-incomplete`
+to them. Extra `sbatch` options can be given in `RGI_BENCH_SBATCH_ARGS`, and
 `run.py` options after `--`.
+
+Each task runs `run.py RUN --model ... --task N --scratch ...` through
+`slurm/array.sh`. Its scratch directory is a new `mktemp -d` directory below
+`${RGI_BENCH_SCRATCH:-${TMPDIR:-/tmp}/$USER}` and is removed on exit; compilation
+caches stay in `RGI_BENCH_CACHE` (default `rgi-bench-cache` in the same directory).
+The scratch root and cache must be directories owned by the user and not symbolic
+links; they are created with mode 700. `run.py` applies the same checks to
+`--scratch` and `--cache-dir`. Logs go to `RUN/logs/`.
 
 ## Evaluation and reports
 

@@ -200,6 +200,13 @@ def test_fetch_refreshes_cached_files_of_the_same_size(tmp_path, monkeypatch):
         assert (cache / "msa/toy.a3m").read_bytes() == sequence
 
 
+ENGINE = {
+    "rgi_toolkit_source": "/engine/rgi_toolkit",
+    "rgi_toolkit_commit": "abc",
+    "rgi_toolkit_dirty": False,
+}
+
+
 def run_args(root, runtime, **overrides):
     values = dict(
         run=root,
@@ -235,7 +242,7 @@ def test_run_resumes_and_retries_invalid_predictions(tmp_path, monkeypatch):
     )
     runtime = tmp_path / "runtime.yaml"
     runtime.write_text(yaml.safe_dump({"boltz_restr": {"python": sys.executable}}))
-    software = {"python": "test"}
+    software = {"python": "test", **ENGINE}
     calls = []
 
     def launch(command, log, environment):

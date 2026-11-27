@@ -10,6 +10,7 @@ import re
 import shlex
 import shutil
 import socket
+import stat
 import subprocess
 import time
 from datetime import datetime, timezone
@@ -199,12 +200,26 @@ def collect(job, model, work, folder):
     return records
 
 
+def private_directory(path):
+    """Create or accept a directory owned by this user, never through a link."""
+    path = Path(path)
+    if path.is_symlink():
+        raise ValueError(f"Refusing a symbolic link as a private directory: {path}")
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+        raise ValueError(f"Directory is not owned by the current user: {path}")
+    if info.st_mode & 0o077:
+        path.chmod(0o700)
+    return path
+
+
 def stage(root, files, job_id, scratch):
     """Recreate the job's relative input layout below node-local scratch."""
     digest = hashlib.sha256(str(root).encode()).hexdigest()[:12]
-    base = Path(scratch) / f"{root.name}-{digest}"
+    private_directory(scratch)
+    base = private_directory(Path(scratch) / f"{root.name}-{digest}")
     data = base / "data"
-    data.parent.mkdir(parents=True, exist_ok=True)
     if not data.is_symlink():
         try:
             data.symlink_to(root / "data", target_is_directory=True)
@@ -242,12 +257,70 @@ def cache_environment(args):
     )
     if root is None:
         return {}
-    environment = {}
-    for variable, name in CACHE_VARIABLES.items():
-        path = Path(root) / name
-        path.mkdir(parents=True, exist_ok=True)
-        environment[variable] = str(path)
-    return environment
+    private_directory(root)
+    return {
+        variable: str(private_directory(Path(root) / name))
+        for variable, name in CACHE_VARIABLES.items()
+    }
+
+
+ENGINE_KEYS = ("rgi_toolkit_source", "rgi_toolkit_commit", "rgi_toolkit_dirty")
+
+
+def check_engine(root, model, software, record_first=True):
+    """Require every model of a run to import the same RGI engine source."""
+    engine = {key: software.get(key) for key in ENGINE_KEYS}
+    if engine["rgi_toolkit_source"] is None:
+        raise ValueError(f"{model} does not import rgi_toolkit")
+    record = root / "engine.json"
+    with FileLock(str(record.with_suffix(".lock"))):
+        if record.exists():
+            expected = read_json(record)
+            if {key: expected.get(key) for key in ENGINE_KEYS} != engine:
+                raise ValueError(
+                    f"{model} imports rgi_toolkit from {engine['rgi_toolkit_source']}"
+                    f" (commit {engine['rgi_toolkit_commit']}, dirty "
+                    f"{engine['rgi_toolkit_dirty']}); this run uses "
+                    f"{expected['rgi_toolkit_source']} (commit "
+                    f"{expected['rgi_toolkit_commit']}, dirty "
+                    f"{expected['rgi_toolkit_dirty']}) from {expected['model']}"
+                )
+        elif record_first:
+            write_json(record, {**engine, "model": model})
+    return engine
+
+
+def model_prefix(runtime):
+    return [
+        "uv",
+        "run",
+        "--no-project",
+        "--python",
+        runtime["python"],
+        "python",
+        str(ROOT / "models.py"),
+    ]
+
+
+def check_engines(root, models, config, config_dir):
+    """Probe each model once; all must import one engine, matching engine.json."""
+    engines = {}
+    for model in models:
+        runtime = runtime_for(config, model, config_dir)
+        software = probe(
+            model_prefix(runtime) + ["--probe"],
+            {**os.environ, **runtime.get("env", {})},
+        )
+        engines[model] = check_engine(root, model, software, record_first=False)
+        print(
+            f"{model}: {engines[model]['rgi_toolkit_source']} "
+            f"commit={engines[model]['rgi_toolkit_commit']} "
+            f"dirty={engines[model]['rgi_toolkit_dirty']}",
+            flush=True,
+        )
+    if len({json.dumps(engine, sort_keys=True) for engine in engines.values()}) > 1:
+        raise ValueError("Models import different rgi_toolkit sources or revisions")
+    return engines
 
 
 def job_models(root, manifest):
@@ -332,8 +405,13 @@ def run(args):
         return
     if not jobs:
         raise ValueError("No jobs selected")
-    verify_inputs(root, jobs if args.task is not None else None)
     config = yaml.safe_load(args.runtime.read_text())
+    if getattr(args, "check_engines", False):
+        lookup = dict(zip(manifest["jobs"], job_models(root, manifest), strict=True))
+        models = dict.fromkeys(lookup[path] for path in jobs)
+        check_engines(root, models, config, args.runtime.resolve().parent)
+        return
+    verify_inputs(root, jobs if args.task is not None else None)
     scratch = getattr(args, "scratch", None)
     caches = cache_environment(args)
     probes = {}
@@ -342,21 +420,14 @@ def run(args):
         job = read_json(path)
         model = model_id(job["model"])
         runtime = runtime_for(config, model, args.runtime.resolve().parent)
-        prefix = [
-            "uv",
-            "run",
-            "--no-project",
-            "--python",
-            runtime["python"],
-            "python",
-            str(ROOT / "models.py"),
-        ]
+        prefix = model_prefix(runtime)
         print(f"{job['id']}: {shlex.join(prefix + [str(path)])}", flush=True)
         if args.dry_run:
             continue
         environment = {**os.environ, **runtime.get("env", {}), **caches}
         if model not in probes:
             probes[model] = probe(prefix + ["--probe"], environment)
+            check_engine(root, model, probes[model])
         software = probes[model]
         folder = path.parent
         receipt = folder / "complete.json"
@@ -453,6 +524,11 @@ def main():
         help="Print task offsets and Slurm array ranges in chunks of SIZE",
     )
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--check-engines",
+        action="store_true",
+        help="Probe each selected model and require one shared rgi_toolkit source",
+    )
     parser.add_argument(
         "--retry", action="store_true", help="Replace selected job outputs"
     )

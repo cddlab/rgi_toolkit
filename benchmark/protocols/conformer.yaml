@@ -23,4 +23,5 @@ restraints:
       weight: 1
     vdw:
       weight: 1
+      mode: intermolecular
       scale: 0.775
