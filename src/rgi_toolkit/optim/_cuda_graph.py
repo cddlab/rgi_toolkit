@@ -21,9 +21,89 @@ from torch.utils._python_dispatch import TorchDispatchMode
 from rgi_toolkit.optim._cuda_graph_ops import (
     checked,
     condition_kernel,
+    copy_kernel,
     copy_tree,
     empty_tree,
 )
+
+
+def _nodes(query, *args):
+    """Return the node list of a runtime query whose result layout varies by CUDA version."""
+    count = query(*args)
+    if int(count[0]):
+        raise RuntimeError(str(count))
+    result = query(*args, count[-1])
+    if int(result[0]):
+        raise RuntimeError(str(result))
+    return list(result[1])
+
+
+def _add_edge(graph, source, target):
+    function = rt.cudaGraphAddDependencies
+    if "edgeData" in (function.__doc__ or "").split("\n", 1)[0]:
+        checked(function(graph, [source], [target], None, 1))
+    else:
+        checked(function(graph, [source], [target], 1))
+
+
+def replace_copies(graph):
+    """Replace device memcpy nodes with kernel nodes.
+
+    Recent drivers crash while instantiating graphs whose conditional bodies contain
+    memcpy nodes, which PyTorch records for contiguous same-type copies.
+    """
+    kernel = copy_kernel()
+    driver_graph = cu.CUgraph(int(graph))
+    for node in _nodes(rt.cudaGraphGetNodes, graph):
+        if (
+            checked(rt.cudaGraphNodeGetType(node))
+            != rt.cudaGraphNodeType.cudaGraphNodeTypeMemcpy
+        ):
+            continue
+        copy = checked(rt.cudaGraphMemcpyNodeGetParams(node))
+        extent = copy.extent
+        positions = (
+            copy.srcPos.x,
+            copy.srcPos.y,
+            copy.srcPos.z,
+            copy.dstPos.x,
+            copy.dstPos.y,
+            copy.dstPos.z,
+        )
+        if (
+            extent.height != 1
+            or extent.depth != 1
+            or any(positions)
+            or int(copy.srcPtr.ptr) == 0
+            or int(copy.dstPtr.ptr) == 0
+        ):
+            raise RuntimeError("Only one-dimensional device copies can be replaced")
+        size = int(extent.width)
+        parameters = cu.CUDA_KERNEL_NODE_PARAMS()
+        parameters.func = kernel
+        parameters.gridDimX = max(1, min((size + 255) // 256, 1024))
+        parameters.gridDimY = parameters.gridDimZ = 1
+        parameters.blockDimX = 256
+        parameters.blockDimY = parameters.blockDimZ = 1
+        parameters.sharedMemBytes = 0
+        parameters.kernelParams = (
+            (int(copy.dstPtr.ptr), int(copy.srcPtr.ptr), size),
+            (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulonglong),
+        )
+        dependencies = _nodes(rt.cudaGraphNodeGetDependencies, node)
+        dependents = _nodes(rt.cudaGraphNodeGetDependentNodes, node)
+        replacement = checked(
+            cu.cuGraphAddKernelNode(
+                driver_graph,
+                [cu.CUgraphNode(int(x)) for x in dependencies],
+                len(dependencies),
+                parameters,
+            )
+        )
+        replacement = rt.cudaGraphNode_t(int(replacement))
+        for dependent in dependents:
+            _add_edge(graph, replacement, dependent)
+        checked(rt.cudaGraphDestroyNode(node))
 
 
 @dataclass
@@ -244,7 +324,9 @@ class FusedConditionalGraph:
             finally:
                 captured.capture_end()
         self.captures.append(captured)
-        return rt.cudaGraph_t(captured.raw_cuda_graph())
+        graph = rt.cudaGraph_t(captured.raw_cuda_graph())
+        replace_copies(graph)
+        return graph
 
     def setter(self, handle, predicate):
         captured = torch.cuda.CUDAGraph(keep_graph=True)

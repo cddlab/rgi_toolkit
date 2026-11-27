@@ -58,3 +58,4 @@ tests/test_e2e.py::test_intramolecular_vdw_matches_dense_scipy[torch-cg-default-
 tests/test_e2e.py::test_intramolecular_vdw_matches_dense_scipy[torch-cg-unit-scale]
 tests/test_e2e.py::test_dynamic_vdw_new_contacts_match_dense_scipy[torch-cg-default-scale]
 tests/test_e2e.py::test_dynamic_vdw_new_contacts_match_dense_scipy[jax-cg-default-scale]
+tests/test_cuda_probe.py
