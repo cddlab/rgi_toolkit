@@ -317,7 +317,7 @@ set per class:
 
 | Class | Variants | Partitions (variable) | Tasks (variable) | Reason |
 |---|---|---|---|---|
-| `sm89` | `protenix-v2`, `protenix-v1`, `opendde-v1` | `q1,q3,af3` (`RGI_BENCH_SM89_PARTITIONS`) | 3 (`RGI_BENCH_SM89_THROTTLE`) | Protenix silently returns non-finite coordinates on Blackwell GPUs; the OpenDDE environment is validated on SM 8.9 |
+| `sm89` | `protenix-v2`, `protenix-v1`, `opendde-v1`, `openfold-3` | `q1,q3,af3` (`RGI_BENCH_SM89_PARTITIONS`) | 3 (`RGI_BENCH_SM89_THROTTLE`) | Protenix silently returns non-finite coordinates on Blackwell GPUs; the OpenDDE environment is validated on SM 8.9; the OpenFold-3 environment lacks the Blackwell ptxas used by its Triton kernels |
 | `chai` | `chai-1` | `q4,maxq` (`RGI_BENCH_CHAI_PARTITIONS`) | 1 (`RGI_BENCH_CHAI_THROTTLE`) | Some conformer systems need more than 24 GiB |
 | `esm` | `esmfold2` | `maxq` (`RGI_BENCH_ESM_PARTITIONS`) | 1 (`RGI_BENCH_ESM_THROTTLE`) | 20-loop inference of large systems needs more than 32 GiB |
 | `gpu` | all others | `q1,q3,af3,q4,maxq` (`RGI_BENCH_GPU_PARTITIONS`) | 5 (`RGI_BENCH_GPU_THROTTLE`) | — |
