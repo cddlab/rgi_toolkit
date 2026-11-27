@@ -94,7 +94,7 @@ def _cistrans_rad(crds: np.ndarray, i: int, j: int, k: int, ll: int) -> float:
     n1 = np.cross(b1, b2)
     n2 = np.cross(b2, b3)
     b2n = b2 / np.sqrt(np.dot(b2, b2) + 1e-12)
-    m1 = np.cross(n1, b2n)
+    m1 = np.cross(b2n, n1)
     # Mirror the energy backends' dihedral exactly (incl. the atan2(0,0) guard) so
     # phi0 == the value the energy sees at the reference geometry.
     x = float(np.dot(n1, n2))

@@ -632,7 +632,7 @@ def _dihedral_deg(p0, p1, p2, p3):
     b1, b2, b3 = p1 - p0, p2 - p1, p3 - p2
     n1, n2 = np.cross(b1, b2), np.cross(b2, b3)
     b2n = b2 / np.linalg.norm(b2)
-    m = np.cross(n1, b2n)
+    m = np.cross(b2n, n1)
     return float(np.degrees(np.arctan2(np.dot(m, n2), np.dot(n1, n2))))
 
 
