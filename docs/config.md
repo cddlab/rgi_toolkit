@@ -19,6 +19,7 @@ Custom geometry is defined in `custom/vocabulary.py`.
 ## Quick navigation
 
 - [Config shape](#shape) and [top-level keys](#top-level-keys)
+- [External configuration files](#external-configuration-files) (`config_path`)
 - [Computational cost](#computational-cost-current-implementation)
 - [Activation windows](#sigma-gating-start_sigma--stop_sigma)
 - [Atom-selection DSL](#atom-selection-dsl) and [penalty shapes](#penalty-shapes-shared)
@@ -128,6 +129,57 @@ Parsing rejects multiple penalty-type blocks on one entry, fractional or boolean
 `move` indices, malformed blocks, and nonfinite weights, targets or slacks. Activation
 windows may use infinite bounds but cannot contain NaN or be empty. These checks run
 before any adapter or reference-structure processing.
+
+## External configuration files
+
+`config_path` loads restraint settings from a separate JSON (`.json`) or YAML
+(`.yaml`, `.yml`) file. It can replace the whole `restraints_config` or one whole
+section, such as `distance_restraints_config` or `conformer_restraints_config`.
+The mapping that holds `config_path` must contain no other key; inline settings
+are not merged into the referenced content. A single list entry cannot be
+replaced, so a section file holds the complete section.
+
+| reference | file content |
+| --- | --- |
+| `restraints_config: {config_path: rgi.yaml}` | The `restraints_config` mapping itself, without the predictor input around it |
+| `distance_restraints_config: {config_path: distance.yaml}` | The section value: a list for list sections, a mapping for `conformer_restraints_config` |
+
+Relative paths resolve from the directory of the file that contains the
+reference. A reference written in the predictor input resolves from that input
+file, for example the Boltz YAML, the Protenix/OpenDDE/Mol-1 job JSON, the
+AlphaFold 3/IntelliFold fold-input JSON, the OpenFold-3 query JSON, the BioEmu2
+YAML, the RF3 input, or the Chai sidecar. A Python dictionary, as passed to
+ESMFold2's `ESMFold2InputBuilder().fold(..., restraints_config=...)` or to
+`CombinedRestraints.setup(config=...)`, resolves from the current working
+directory. `~` and environment variables are expanded.
+
+Referenced files may use `config_path` in turn, and a circular reference raises.
+Inside a referenced file, `ref_pdb` and `ref_cif` paths, including those under
+`refs`, are also relative to that file. Inline settings keep their paths
+unchanged. Chai reads its `conformer_restraints` opt-in map after the
+references are expanded.
+
+```yaml
+# input.yaml (Boltz-2)
+restraints_config:
+  verbose: true
+  distance_restraints_config: {config_path: restraints/distance.yaml}
+```
+
+```yaml
+# restraints/distance.yaml
+- atom_selection1: "(resid 5 to 84) or (resid 186 to 224)"
+  atom_selection2: "resid 90 to 180"
+  harmonic: {target_distance: 25.0}
+```
+
+The same files can be used from Python:
+
+```python
+result = ESMFold2InputBuilder().fold(
+    model, spi, restraints_config={"config_path": "configs/rgi.yaml"}
+)
+```
 
 ## Computational cost (current implementation)
 
