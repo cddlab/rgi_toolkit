@@ -133,6 +133,19 @@ records in full. Before a guided run, the predictor environment's defaults are
 compared with the manifest for Boltz, Protenix, OpenDDE, and BioEmu2; a
 difference stops the job.
 
+## Protocol overrides
+
+`prepare.py --set KEY=VALUE` changes a protocol setting for one run, for example
+to compare activation windows. Dotted keys address nested settings, values are
+parsed as YAML, and `null` removes a key. The overrides are stored in the run
+manifest and in the run's `protocol.yaml`, which evaluation reads.
+
+```bash
+uv run python prepare.py conformer --models alphafold3 --arms rgi \
+    --set restraints.conformer_restraints_config.start_sigma=null \
+    --output runs/conformer-all-steps
+```
+
 ## Comparison arms and sampling
 
 | Arm | RGI | Native guidance | MSA |

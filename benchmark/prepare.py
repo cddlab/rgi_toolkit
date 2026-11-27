@@ -64,8 +64,31 @@ def stage_msa(source, destination, sequence):
     )
 
 
+def apply_overrides(config, assignments):
+    """Apply KEY=VALUE protocol overrides; dotted keys address nested mappings and null deletes."""
+    for assignment in assignments or []:
+        key, separator, raw = assignment.partition("=")
+        if not separator or not key:
+            raise ValueError(f"Override must be KEY=VALUE: {assignment}")
+        *parents, leaf = key.split(".")
+        node = config
+        for part in parents:
+            child = node.get(part)
+            if child is None:
+                child = node[part] = {}
+            if not isinstance(child, dict):
+                raise ValueError(f"Override path is not a mapping: {key}")
+            node = child
+        value = yaml.safe_load(raw)
+        if value is None:
+            node.pop(leaf, None)
+        else:
+            node[leaf] = value
+    return config
+
+
 def prepare(args):
-    config = protocol(args.benchmark)
+    config = apply_overrides(protocol(args.benchmark), getattr(args, "set", None))
     if args.seeds is None:
         args.seeds = [0] if args.benchmark == "conformer" else list(range(9))
     models = [model_id(model) for model in args.models]
@@ -303,6 +326,7 @@ def prepare(args):
             "job_models": job_models,
             "job_sizes": job_sizes,
             "selection": limits,
+            "protocol_overrides": list(getattr(args, "set", None) or []),
             "msa_mode": "single-sequence" if args.single_sequence else "provided",
             "files": files,
         },
@@ -347,6 +371,13 @@ def main():
         "--limit", type=int, help="First N targets or conformer systems"
     )
     add_size_options(parser)
+    parser.add_argument(
+        "--set",
+        action="append",
+        metavar="KEY=VALUE",
+        help="Override a protocol setting, e.g. "
+        "restraints.conformer_restraints_config.start_sigma=null (repeatable)",
+    )
     parser.add_argument("--output", required=True, type=Path)
     prepare(parser.parse_args())
 

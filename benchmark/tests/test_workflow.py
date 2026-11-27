@@ -432,3 +432,19 @@ def test_evaluation_rejects_missing_samples_and_preserves_results(tmp_path):
     with pytest.raises(ValueError, match="preserved"):
         evaluate(args.output)
     assert (args.output / "results.csv").read_bytes() == saved
+
+
+def test_protocol_overrides_set_and_delete():
+    from prepare import apply_overrides
+
+    config = {"restraints": {"conformer_restraints_config": {"start_sigma": 1.0}}}
+    apply_overrides(
+        config,
+        [
+            "restraints.conformer_restraints_config.start_sigma=null",
+            "restraints.conformer_restraints_config.start_step=199",
+            "restraints.max_iter=1000",
+        ],
+    )
+    assert config["restraints"]["conformer_restraints_config"] == {"start_step": 199}
+    assert config["restraints"]["max_iter"] == 1000
