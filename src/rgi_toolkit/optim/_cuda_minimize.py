@@ -49,7 +49,11 @@ def eligible(optimizer, coords, max_iter, conformer_in_window):
     # Other versions keep the existing optimizer instead of assuming compatibility.
     version = torch.__version__.split("+")[0].split(".")[:2]
     cuda = (torch.version.cuda or "0.0").split(".")[:2]
-    return version in (["2", "8"], ["2", "13"]) and tuple(map(int, cuda)) >= (12, 8)
+    if version not in (["2", "8"], ["2", "13"]) or tuple(map(int, cuda)) < (12, 8):
+        return False
+    from rgi_toolkit.optim._cuda_probe import supported
+
+    return supported()
 
 
 class GraphSolve:

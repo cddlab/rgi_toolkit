@@ -82,6 +82,12 @@ Torch compiles eligible objective and gradient calculations. Compilation failure
 fall back to eager evaluation. `compile_cpu: false` disables CPU compilation;
 `RGI_DISABLE_COMPILE=1` disables Torch compilation. The first compiled call can
 be slower, while repeated calls reuse compiled artifacts. JAX uses its JIT path.
+On CUDA with PyTorch 2.8 or 2.13, small restraint problems run the whole solver as one
+CUDA graph. Before its first use, a short probe builds such a graph in a child process,
+so that a driver that cannot build it is detected without terminating the prediction;
+the verdict is cached per driver, PyTorch, CUDA and device in
+`$RGI_TOOLKIT_CACHE/cuda_graph_probe.json` (default `~/.cache/rgi_toolkit`). If the
+probe fails, the compiled optimizer is used instead.
 
 Choose one of these three configurations inside `restraints_config`:
 

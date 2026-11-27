@@ -15,17 +15,27 @@ def checked(result):
 _MODULES = {}
 
 
-def condition_kernel():
-    device = torch.cuda.current_device()
-    if device not in _MODULES:
-        major, minor = torch.cuda.get_device_capability()
-        code = b"""typedef unsigned long long cudaGraphConditionalHandle;
+_SOURCE = b"""typedef unsigned long long cudaGraphConditionalHandle;
 extern "C" __device__ void cudaGraphSetConditional(cudaGraphConditionalHandle, unsigned int);
 extern "C" __global__ void set_condition(cudaGraphConditionalHandle h, const bool *p) {
   cudaGraphSetConditional(h, *p ? 1 : 0);
 }
+extern "C" __global__ void copy_bytes(unsigned char *dst, const unsigned char *src,
+                                      unsigned long long n) {
+  unsigned long long stride = (unsigned long long)gridDim.x * blockDim.x;
+  for (unsigned long long i = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
+       i < n; i += stride) {
+    dst[i] = src[i];
+  }
+}
 """
-        program = checked(nvrtc.nvrtcCreateProgram(code, b"condition.cu", 0, [], []))
+
+
+def _kernels():
+    device = torch.cuda.current_device()
+    if device not in _MODULES:
+        major, minor = torch.cuda.get_device_capability()
+        program = checked(nvrtc.nvrtcCreateProgram(_SOURCE, b"condition.cu", 0, [], []))
         options = [
             f"--gpu-architecture=compute_{major}{minor}".encode(),
             b"--std=c++17",
@@ -39,11 +49,22 @@ extern "C" __global__ void set_condition(cudaGraphConditionalHandle h, const boo
             ptx = b" " * checked(nvrtc.nvrtcGetPTXSize(program))
             checked(nvrtc.nvrtcGetPTX(program, ptx))
             module = checked(cu.cuModuleLoadData(ptx))
-            kernel = checked(cu.cuModuleGetFunction(module, b"set_condition"))
+            kernels = {
+                name: checked(cu.cuModuleGetFunction(module, name.encode()))
+                for name in ("set_condition", "copy_bytes")
+            }
         finally:
             checked(nvrtc.nvrtcDestroyProgram(program))
-        _MODULES[device] = module, kernel
+        _MODULES[device] = module, kernels
     return _MODULES[device][1]
+
+
+def condition_kernel():
+    return _kernels()["set_condition"]
+
+
+def copy_kernel():
+    return _kernels()["copy_bytes"]
 
 
 def tree_map(function, *trees):
