@@ -3,7 +3,7 @@
 [Documentation index](README.md)
 
 Every RGI tool is driven by one `restraints_config` dict: a YAML/JSON block
-for Boltz, Protenix, Chai, AlphaFold3, OpenFold3, OpenDDE, RF3, and BioEmu2, or a Python
+for Boltz, Protenix, Chai, AlphaFold3, OpenFold3, OpenDDE, RoseTTAFold3, and BioEmu2, or a Python
 dict for ESMFold2. See each tool's guide for where to place it.
 This page covers built-in geometry, conformer and RMSD restraints, and custom
 expressions or Python functions,
@@ -154,7 +154,7 @@ Relative paths resolve from the directory of the file that contains the
 reference. A reference written in the predictor input resolves from that input
 file, for example the Boltz YAML, the Protenix/OpenDDE/Mol-1 job JSON, the
 AlphaFold 3/IntelliFold fold-input JSON, the OpenFold-3 query JSON, the BioEmu2
-YAML, the RF3 input, or the Chai sidecar. A Python dictionary, as passed to
+YAML, the RoseTTAFold3 input, or the Chai sidecar. A Python dictionary, as passed to
 ESMFold2's `ESMFold2InputBuilder().fold(..., restraints_config=...)` or to
 `CombinedRestraints.setup(config=...)`, resolves from the current working
 directory. `~` and environment variables are expanded.

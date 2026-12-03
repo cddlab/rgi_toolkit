@@ -17,11 +17,11 @@ Guides are available for the following predictor integrations.
 | ESMFold2          | PyTorch | Python dict passed to `fold()`                                | [ESMFold2](esmfold2_restr.md)      |
 | OpenFold 3        | PyTorch | `queries.<name>.restraints_config` in the input JSON          | [OpenFold 3](openfold-3_restr.md)  |
 | Chai-1            | PyTorch | Top-level sidecar YAML passed with `--restraints-config-path` | [Chai-1](chai-lab_restr.md)        |
-| OpenDDE v1 | PyTorch | `restraints_config` in each fold-input JSON object | [OpenDDE](opendde_restr.md) |
-| RF3 (Foundry) | PyTorch | `restraints_config` in each input JSON job | [RF3](foundry_restr.md) |
+| OpenDDE | PyTorch | `restraints_config` in each fold-input JSON object | [OpenDDE](opendde_restr.md) |
+| RoseTTAFold3 (Foundry) | PyTorch | `restraints_config` in each input JSON job | [RoseTTAFold3](foundry_restr.md) |
 | BioEmu2 | PyTorch | `restraints_config` in the system YAML or `System` | [BioEmu2](bioemu2_restr.md) |
 | Mol-1 | PyTorch | `restraints_config` in each fold-input JSON object | [Mol-1](mol1_restr.md) |
-| IntelliFold v2 | JAX | `restraints_config` in the fold-input JSON | [IntelliFold](intellifold_restr.md) |
+| IntelliFold | JAX | `restraints_config` in the fold-input JSON | [IntelliFold](intellifold_restr.md) |
 
 ## Recommended workflow
 

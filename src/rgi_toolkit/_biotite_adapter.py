@@ -1,4 +1,4 @@
-"""Shared biotite-``AtomArray`` extraction for Protenix, OpenFold3, OpenDDE, and RF3.
+"""Shared biotite-``AtomArray`` extraction for Protenix, OpenFold3, OpenDDE, and RoseTTAFold3.
 
 These adapters share element extraction and ligand-conformer construction from an
 ``AtomArray`` with per-atom annotations and a ``BondList``. Parameters select the

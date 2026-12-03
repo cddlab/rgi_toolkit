@@ -76,8 +76,8 @@ def test_subsampling_preserves_wrapped_query_and_is_reproducible(tmp_path):
         "protenix_restr",
         "protenix-v2",
         "protenix-v1",
-        "opendde-v1",
-        "intellifold-v2",
+        "opendde",
+        "intellifold",
     ],
 )
 @pytest.mark.parametrize("arm", ["off", "g-only", "rgi", "rgi+g"])
@@ -105,7 +105,7 @@ def test_guidance_and_rgi_are_independent_controls(tmp_path, model, arm):
         parsed = yaml.safe_load((tmp_path / "input.yaml").read_text())
         opt_in = parsed["sequences"][1]["ligand"]["conformer_restraints"]
         assert cmd[cmd.index("--model") + 1] == variant
-    elif variant == "intellifold-v2":
+    elif variant == "intellifold":
         assert ("--steering" in cmd) is guided
         if guided:
             assert cmd.index("--steering") > cmd.index("--")
@@ -114,13 +114,13 @@ def test_guidance_and_rgi_are_independent_controls(tmp_path, model, arm):
     else:
         flag = (
             "--use_tfg_guidance"
-            if variant == "opendde-v1"
+            if variant == "opendde"
             else "--sample_diffusion.guidance.enable"
         )
         assert cmd[cmd.index(flag) + 1] == str(guided).lower()
         parsed = json.loads((tmp_path / "input.json").read_text())[0]
         opt_in = parsed["sequences"][1]["ligand"]["conformer_restraints"]
-        if variant != "opendde-v1":
+        if variant != "opendde":
             assert cmd[cmd.index("--model_name") + 1] == SETTINGS[variant]["model_name"]
     assert opt_in is uses_rgi(arm)
     assert ("restraints_config" in parsed) is uses_rgi(arm)

@@ -14,13 +14,13 @@ contains one setting per model.
 | `ligand-dissociation/` | MDM2–p53 | Chain-centroid distance of 30.0 Å |
 
 The eleven predictors covered here are `boltz-2`, `protenix-v2`, `alphafold3`,
-`openfold-3`, `chai`, `esmfold2`, `opendde`, `rf3`, `bioemu2`, `mol1`, and `intellifold`.
+`openfold-3`, `chai`, `esmfold2`, `opendde`, `rosettafold3`, `bioemu2`, `mol1`, and `intellifold`.
 
 ## Run
 
 ```bash
 bash examples/distance/boltz-2/run.sh
-bash examples/distance/rf3/run.sh
+bash examples/distance/rosettafold3/run.sh
 bash examples/distance/bioemu2/run.sh
 
 # ESMFold2 requires the full ColabFold A3M for the selected protein.
@@ -36,7 +36,7 @@ sm_89 GPU in this integration.
 All runners request one diffusion sample. OpenFold3 and Chai also request one
 model/trunk sample. The restraint minimizer is CG with the default strong-Wolfe
 line search and `gtol=1e-5`; `max_iter` is 1000 for RMSD and ligand
-dissociation, and 100 otherwise. RF3 uses 50 diffusion steps; BioEmu2 uses
+dissociation, and 100 otherwise. RoseTTAFold3 uses 50 diffusion steps; BioEmu2 uses
 200 EDM steps with structure conditioning.
 
 ## Restraint settings
@@ -74,7 +74,7 @@ protein. Reproducing a prediction also requires the same model checkpoint and
 seed.
 
 Boltz-2, Protenix-v2, OpenFold3, Chai, BioEmu2, and Mol-1 use an MSA server.
-RF3 uses the supplied sequence;
+RoseTTAFold3 uses the supplied sequence;
 add `msa_paths` to its input to provide alignments. AlphaFold3 uses its
 local data pipeline and requires `MODEL_DIR` and `DB_DIR`. IntelliFold also uses
 the local pipeline and requires `DB_DIR`; its v2 weights download automatically
@@ -92,11 +92,11 @@ To reuse a precomputed MSA, provide it through the predictor's native input:
 | Boltz-2 | Protein `msa` field; omit `--use_msa_server` |
 | Protenix-v2 / Mol-1 | Protein-chain `unpairedMsaPath` |
 | AlphaFold3 | Protein `unpairedMsaPath`, `pairedMsa: ""`, and `templates: []`; use `--run_data_pipeline=False` |
-| IntelliFold v2 | The same AF3 fields; set `RUN_DATA_PIPELINE=false` in the example runner |
+| IntelliFold | The same AF3 fields; set `RUN_DATA_PIPELINE=false` in the example runner |
 | OpenFold3 | Chain `main_msa_file_paths`; use `--use-msa-server false` |
 | Chai | Aligned Parquet files through `--msa-directory`; omit `--use-msa-server` |
 | ESMFold2 | `MSA_A3M`, or `MSA_A3M_A` / `MSA_A3M_B` for ligand dissociation |
-| RF3 | Job-level `msa_paths` mapping from chain IDs to A3M paths |
+| RoseTTAFold3 | Job-level `msa_paths` mapping from chain IDs to A3M paths |
 | BioEmu2 | `get_msa(system, {chain_id: Path(...)})` passed to `EmuSession` |
 
 OpenDDE disables external MSA and template searches in all example types.

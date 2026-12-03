@@ -135,7 +135,7 @@ def ligand_names(mol, model):
                 counts[symbols[i]] += 1
                 names[i] = f"{symbols[i]}{counts[symbols[i]]}"
     else:
-        first = 0 if model == "rf3" else 1
+        first = 0 if model == "rosettafold3" else 1
         counts = Counter()
         names = []
         for symbol in symbols:

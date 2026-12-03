@@ -29,7 +29,7 @@ OpenDDE_restr:
   python: ${OPENDDE_PYTHON}
   env: *engine
 foundry_restr:
-  python: ${RF3_PYTHON}
+  python: ${ROSETTAFOLD3_PYTHON}
   env: *engine
 bioemu2_restr:
   python: ${BIOEMU2_PYTHON}

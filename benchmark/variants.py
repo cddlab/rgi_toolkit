@@ -13,11 +13,11 @@ MODELS = {
     "chai-1": {"checkout": "chai-lab_restr", "label": "Chai-1"},
     "openfold-3": {"checkout": "openfold-3_restr", "label": "OpenFold-3"},
     "esmfold2": {"checkout": "esm_restr", "label": "ESMFold2"},
-    "opendde-v1": {"checkout": "OpenDDE_restr", "label": "OpenDDE-v1"},
-    "rf3": {"checkout": "foundry_restr", "label": "RF3"},
+    "opendde": {"checkout": "OpenDDE_restr", "label": "OpenDDE"},
+    "rosettafold3": {"checkout": "foundry_restr", "label": "RoseTTAFold3"},
     "bioemu2": {"checkout": "bioemu2_restr", "label": "BioEmu2"},
     "mol-1": {"checkout": "Mol-1_restr", "label": "Mol-1"},
-    "intellifold-v2": {"checkout": "IntelliFold_restr", "label": "IntelliFold-v2"},
+    "intellifold": {"checkout": "IntelliFold_restr", "label": "IntelliFold"},
 }
 
 # Identifiers written by manifest version 1, which named models by checkout.
@@ -88,14 +88,14 @@ SETTINGS = {
         "msa_column_mask_rate": 0.1,
         "precision": "upstream default",
     },
-    "opendde-v1": {
+    "opendde": {
         "model_name": "opendde_v1",
         "recycles": 4,
         "steps": 200,
         "precision": "fp32",
         "kernels": {"trimul": "cuequivariance", "triatt": "cuequivariance"},
     },
-    "rf3": {
+    "rosettafold3": {
         "recycles": 10,
         "steps": 50,
         "early_stopping_plddt_threshold": None,
@@ -118,7 +118,7 @@ SETTINGS = {
         "steps": 200,
         "precision": "bf16",
     },
-    "intellifold-v2": {
+    "intellifold": {
         "recycles": 10,
         "steps": 200,
         "precision": "upstream default",
@@ -196,7 +196,7 @@ GUIDANCE = {
         "flags": ["--sample_diffusion.guidance.enable", "true"],
         "parameters": _TFG,
     },
-    "opendde-v1": {
+    "opendde": {
         "method": "OpenDDE training-free guidance",
         "flags": ["--use_tfg_guidance", "true"],
         "parameters": _TFG,
@@ -212,7 +212,7 @@ GUIDANCE = {
             "potentials": "ten upstream default physicality potentials",
         },
     },
-    "intellifold-v2": {
+    "intellifold": {
         "method": "IntelliFold steering",
         "flags": [
             "--steering",
@@ -224,10 +224,10 @@ GUIDANCE = {
 }
 
 # Models whose CIF B-factors hold pLDDT on a 0-1 scale.
-UNIT_PLDDT = frozenset({"rf3"})
+UNIT_PLDDT = frozenset({"rosettafold3"})
 # Models that write no confidence estimates.
 NO_CONFIDENCE = frozenset({"bioemu2"})
-JAX_MODELS = frozenset({"alphafold3", "intellifold-v2"})
+JAX_MODELS = frozenset({"alphafold3", "intellifold"})
 
 
 def model_id(name):

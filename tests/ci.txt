@@ -14,7 +14,7 @@ tests/test_ideal_conformer.py
 tests/test_ref_config.py
 tests/test_reference_atom_names.py
 tests/test_release_scope.py
-tests/test_rf3_adapter.py
+tests/test_rosettafold3_adapter.py
 tests/test_selection.py
 tests/test_window_params.py
 tests/test_backend_parity.py

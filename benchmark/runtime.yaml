@@ -18,7 +18,7 @@ esm_restr:
 OpenDDE_restr:
   python: ${OPENDDE_PYTHON}
 foundry_restr:
-  python: ${RF3_PYTHON}
+  python: ${ROSETTAFOLD3_PYTHON}
 bioemu2_restr:
   python: ${BIOEMU2_PYTHON}
 Mol-1_restr:

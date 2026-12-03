@@ -115,13 +115,13 @@ manifests (`boltz_restr`, `protenix_restr`, `alphafold3_restr`, `chai-lab_restr`
 | `chai-1` | `chai-lab_restr` | 200 | 3 | upstream default | — |
 | `openfold-3` | `openfold-3_restr` | upstream default | upstream default | upstream default | — |
 | `esmfold2` | `esm_restr` | 200 | 20 loops | upstream default | — |
-| `opendde-v1` | `OpenDDE_restr` | 200 | 4 | FP32 | TFG (`--use_tfg_guidance true`) |
-| `rf3` | `foundry_restr` | 50 | 10 | checkpoint default | — |
+| `opendde` | `OpenDDE_restr` | 200 | 4 | FP32 | TFG (`--use_tfg_guidance true`) |
+| `rosettafold3` | `foundry_restr` | 50 | 10 | checkpoint default | — |
 | `bioemu2` | `bioemu2_restr` | 200 (EDM, step scale 1.5) | 3 | BF16 mixed | `edm_gd` sampler preset |
 | `mol-1` | `Mol-1_restr` | 200 | 20 | BF16 | — |
-| `intellifold-v2` | `IntelliFold_restr` | 200 | 10 | upstream default | Steering (20 gradient steps, weight scale 1.0) |
+| `intellifold` | `IntelliFold_restr` | 200 | 10 | upstream default | Steering (20 gradient steps, weight scale 1.0) |
 
-RF3 runs with `early_stopping_plddt_threshold=null` so that every requested
+RoseTTAFold3 runs with `early_stopping_plddt_threshold=null` so that every requested
 sample is written; its 50 schedule points give 49 denoising updates. OpenDDE uses
 the cuEquivariance triangle kernels. BioEmu2 runs in structure mode through its
 Python API, with trunk embeddings computed under seed 0, every sample of a job in
@@ -221,7 +221,7 @@ paths are relative to that YAML file. The examples assume sibling checkouts.
 | `openfold-3_restr` | `OPENFOLD3_PYTHON=../../openfold-3_restr/.pixi/envs/openfold3-cuda12/bin/python` | Use the installed Pixi environment |
 | `esm_restr` | `ESMFOLD2_PYTHON=../../esm_restr/.pixi/envs/default/bin/python` | Use the native model in the installed Pixi environment |
 | `OpenDDE_restr` | `OPENDDE_PYTHON=../../OpenDDE_restr/.venv/bin/python` | Optional `OPENDDE_ROOT_DIR` |
-| `foundry_restr` | `RF3_PYTHON=../../foundry_restr/.venv/bin/python` | Optional `RF3_CKPT_PATH` (default `rf3`) |
+| `foundry_restr` | `ROSETTAFOLD3_PYTHON=../../foundry_restr/.venv/bin/python` | Optional `RF3_CKPT_PATH` (default `rosettafold3`) |
 | `bioemu2_restr` | `BIOEMU2_PYTHON=../../bioemu2_restr/.venv/bin/python` | Optional `BIOEMU2_EMBEDS_CACHE` |
 | `Mol-1_restr` | `MOL1_PYTHON=../../Mol-1_restr/.venv/bin/python` | Optional `MOL_ROOT_DIR` |
 | `IntelliFold_restr` | `INTELLIFOLD_PYTHON=../../IntelliFold_restr/.venv/bin/python` | `INTELLIFOLD_MODEL_DIR` |
@@ -252,7 +252,7 @@ than the preallocated pool.
 
 All models consume the prepared MSA; none switches to an MSA server or a sequence
 search. Paired-MSA paths are omitted for OpenDDE and Mol-1 because an empty path
-starts a search. OpenDDE, Mol-1, and RF3 receive absolute MSA paths through
+starts a search. OpenDDE, Mol-1, and RoseTTAFold3 receive absolute MSA paths through
 `input.resolved.json`, written next to the prepared input at run time. Chai
 verifies the query after A3M-to-parquet conversion. A fresh process is used per
 job; recorded time includes startup and compilation.
@@ -306,7 +306,7 @@ sample count.
 
 ```bash
 slurm/submit.sh runs/conformer --dry-run            # print the sbatch commands
-slurm/submit.sh runs/conformer -m "rf3 mol-1" -t 2  # selected variants, 2 tasks at a time
+slurm/submit.sh runs/conformer -m "rosettafold3 mol-1" -t 2  # selected variants, 2 tasks at a time
 slurm/submit.sh runs/conformer --incomplete         # only jobs without a receipt
 slurm/submit.sh runs/conformer -s "--max-protein-length 700"  # size-selected jobs
 slurm/submit.sh runs/conformer --incomplete --large-memory    # memory reruns
@@ -317,7 +317,7 @@ set per class:
 
 | Class | Variants | Partitions (variable) | Tasks (variable) | Reason |
 |---|---|---|---|---|
-| `sm89` | `protenix-v2`, `protenix-v1`, `opendde-v1`, `openfold-3` | `q1,q3,af3` (`RGI_BENCH_SM89_PARTITIONS`) | 3 (`RGI_BENCH_SM89_THROTTLE`) | Protenix silently returns non-finite coordinates on Blackwell GPUs; the OpenDDE environment is validated on SM 8.9; the OpenFold-3 environment lacks the Blackwell ptxas used by its Triton kernels |
+| `sm89` | `protenix-v2`, `protenix-v1`, `opendde`, `openfold-3` | `q1,q3,af3` (`RGI_BENCH_SM89_PARTITIONS`) | 3 (`RGI_BENCH_SM89_THROTTLE`) | Protenix silently returns non-finite coordinates on Blackwell GPUs; the OpenDDE environment is validated on SM 8.9; the OpenFold-3 environment lacks the Blackwell ptxas used by its Triton kernels |
 | `chai` | `chai-1` | `q4,maxq` (`RGI_BENCH_CHAI_PARTITIONS`) | 1 (`RGI_BENCH_CHAI_THROTTLE`) | Some conformer systems need more than 24 GiB |
 | `esm` | `esmfold2` | `maxq` (`RGI_BENCH_ESM_PARTITIONS`) | 1 (`RGI_BENCH_ESM_THROTTLE`) | 20-loop inference of large systems needs more than 32 GiB |
 | `gpu` | all others | `q1,q3,af3,q4,maxq` (`RGI_BENCH_GPU_PARTITIONS`) | 5 (`RGI_BENCH_GPU_THROTTLE`) | — |
@@ -351,7 +351,7 @@ Protein quality includes MolProbity score, clashscore, Ramachandran favored and
 outliers, rotamer outliers, C-beta deviations, bond RMSD, and angle RMSD.
 BioEmu2 writes zero occupancy for every atom; for MolProbity only, such all-zero
 placeholders are set to one and the row records `molprobity_occupancy_reset`.
-pLDDT is the atom-mean CIF B-factor (0–100; RF3's 0–1 values are scaled). pTM
+pLDDT is the atom-mean CIF B-factor (0–100; RoseTTAFold3's 0–1 values are scaled). pTM
 is read from each sample's paired confidence file. BioEmu2 reports neither, and
 its confidence groups are marked `unavailable`.
 

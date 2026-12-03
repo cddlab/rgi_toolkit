@@ -1,9 +1,9 @@
-# IntelliFold v2 — Restraint-Guided Inference (RGI)
+# IntelliFold — Restraint-Guided Inference (RGI)
 
 [Documentation index](README.md) · [Configuration reference](config.md)
 
 This integration supports the current `intellifold predict` JAX path with
-IntelliFold v2 weights and the vendored AlphaFold 3 engine. Its framework-free
+IntelliFold 2 weights and the vendored AlphaFold 3 engine. Its framework-free
 adapter is `rgi_toolkit.intellifold.adapter.IntelliFoldAdapter`; it reuses the
 shared AF3 atom layout and ligand mapping. The legacy PyTorch runner is outside
 this integration.
@@ -28,7 +28,7 @@ compatible with the inference node. The wrapper installs the toolkit from the
 default branch of `https://github.com/cddlab/rgi_toolkit.git`. For co-development,
 run `uv pip install -e ../RGI-toolkit` after installing the wrapper.
 
-IntelliFold v2 weights download on first use into `--model-dir`; no AlphaFold 3
+IntelliFold 2 weights download on first use into `--model-dir`; no AlphaFold 3
 weights are needed. Inputs use AF3 JSON with explicit chain IDs. Put
 `restraints_config` beside `sequences` and `modelSeeds`. A ligand opt-in is:
 

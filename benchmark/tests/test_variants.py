@@ -55,7 +55,7 @@ def test_conformer_protocol_uses_revised_vdw_and_no_plane():
     assert "plane" not in terms
 
 
-@pytest.mark.parametrize("model", ["opendde-v1", "mol-1"])
+@pytest.mark.parametrize("model", ["opendde", "mol-1"])
 def test_protenix_shaped_inputs_name_chains_and_keep_the_prepared_msa(tmp_path, model):
     write_input(tmp_path, job(model))
     (entry,) = json.loads((tmp_path / "input.json").read_text())
@@ -65,14 +65,14 @@ def test_protenix_shaped_inputs_name_chains_and_keep_the_prepared_msa(tmp_path, 
     assert "pairedMsaPath" not in protein
     assert ligand["ligand"] == SMILES and ligand["conformer_restraints"] is True
     assert "restraints_config" in entry
-    assert ("modelSeeds" in entry) is (model == "opendde-v1")
+    assert ("modelSeeds" in entry) is (model == "opendde")
 
 
 def test_rf3_bioemu2_and_intellifold_inputs(tmp_path):
     for model, name in (
-        ("rf3", "input.json"),
+        ("rosettafold3", "input.json"),
         ("bioemu2", "input.yaml"),
-        ("intellifold-v2", "input.json"),
+        ("intellifold", "input.json"),
     ):
         folder = tmp_path / model
         folder.mkdir()
@@ -80,7 +80,7 @@ def test_rf3_bioemu2_and_intellifold_inputs(tmp_path):
         text = (folder / name).read_text()
         data = yaml.safe_load(text) if name.endswith("yaml") else json.loads(text)
         assert "restraints_config" not in data
-        if model == "rf3":
+        if model == "rosettafold3":
             assert data["msa_paths"] == {"A": "../../data/toy.a3m"}
             assert data["components"][1] == {
                 "smiles": SMILES,
@@ -107,7 +107,7 @@ def test_new_model_commands_request_all_samples_and_fixed_settings(
     monkeypatch.delenv("JAX_COMPILATION_CACHE_DIR", raising=False)
     runtime = {"script": "inference.py", "model_dir": "weights"}
     cycles = 1 if arm == "ms" else None
-    cmd = command(job("opendde-v1", arm), runtime)
+    cmd = command(job("opendde", arm), runtime)
     assert option(cmd, "--sample") == "5" and option(cmd, "--seeds") == "3"
     assert option(cmd, "--cycle") == str(cycles or 4)
     assert option(cmd, "--dtype") == "fp32" and option(cmd, "--use_msa") == "true"
@@ -116,11 +116,11 @@ def test_new_model_commands_request_all_samples_and_fixed_settings(
     assert option(cmd, "--sample") == "5" and option(cmd, "--cycle") == str(
         cycles or 20
     )
-    cmd = command(job("rf3", arm), runtime)
+    cmd = command(job("rosettafold3", arm), runtime)
     assert "diffusion_batch_size=5" in cmd and "num_steps=50" in cmd
     assert f"n_recycles={cycles or 10}" in cmd and "seed=3" in cmd
     assert "early_stopping_plddt_threshold=null" in cmd
-    cmd = command(job("intellifold-v2", arm), runtime)
+    cmd = command(job("intellifold", arm), runtime)
     assert "--num_diffusion_samples=5" in cmd
     assert f"--num_recycles={cycles or 10}" in cmd
     assert option(cmd, "--model-dir") == "weights"
@@ -150,17 +150,17 @@ def test_jax_cache_and_rf3_checkpoint_come_from_the_environment(monkeypatch):
     assert "--jax_compilation_cache_dir=/local/jax" in command(
         job("alphafold3"), runtime
     )
-    cmd = command(job("intellifold-v2"), runtime)
+    cmd = command(job("intellifold"), runtime)
     assert option(cmd, "--cache-dir") == "/local/jax"
     assert cmd.index("--cache-dir") < cmd.index("--")
-    assert "ckpt_path=rf3.ckpt" in command(job("rf3"), runtime)
+    assert "ckpt_path=rf3.ckpt" in command(job("rosettafold3"), runtime)
 
 
 def test_runtime_guidance_switches_are_rejected():
     for flag in ("--use_tfg_guidance", "--steering"):
         with pytest.raises(ValueError, match="--arms"):
-            command(job("opendde-v1", "off"), {"args": [flag]})
-    for model in ("rf3", "mol-1", "alphafold3"):
+            command(job("opendde", "off"), {"args": [flag]})
+    for model in ("rosettafold3", "mol-1", "alphafold3"):
         with pytest.raises(ValueError, match="unsupported"):
             command(job(model, "g-only"), {})
 
@@ -187,7 +187,7 @@ LAYOUT_FILES = {
         "prediction/seed_3/predictions/prediction_sample_{i}.cif",
         "prediction/seed_3/predictions/prediction_summary_confidence_sample_{i}.json",
     ),
-    "opendde-v1": (
+    "opendde": (
         "prediction/seed_3/predictions/prediction_sample_{i}.cif",
         "prediction/seed_3/predictions/prediction_summary_confidence_sample_{i}.json",
     ),
@@ -199,12 +199,12 @@ LAYOUT_FILES = {
         "prediction/seed-3_sample-{i}/model.cif",
         "prediction/seed-3_sample-{i}/summary_confidences.json",
     ),
-    "intellifold-v2": (
+    "intellifold": (
         "prediction/seed-3_sample-{i}/prediction_seed-3_sample-{i}_model.cif",
         "prediction/seed-3_sample-{i}/prediction_seed-3_sample-{i}"
         "_summary_confidences.json",
     ),
-    "rf3": (
+    "rosettafold3": (
         "prediction/seed-3_sample-{i}/prediction_seed-3_sample-{i}_model.cif",
         "prediction/seed-3_sample-{i}/prediction_seed-3_sample-{i}"
         "_summary_confidences.json",
@@ -249,9 +249,9 @@ def test_all_thirteen_variants_have_settings_and_layouts():
         "boltz1",
         "protenix-v2",
         "protenix-v1",
-        "opendde-v1",
+        "opendde",
         "bioemu2",
-        "intellifold-v2",
+        "intellifold",
     }
 
 
@@ -267,7 +267,7 @@ def test_conformer_prepare_records_samples_guidance_and_settings(tmp_path, monke
         )
 
     monkeypatch.setattr("fetch.conformer", fake_fetch)
-    models = ["boltz1", "rf3", "bioemu2", "intellifold-v2"]
+    models = ["boltz1", "rosettafold3", "bioemu2", "intellifold"]
     args = arguments(tmp_path, "conformer", single_sequence=False, models=models)
     prepare(args)
     manifest = verify_inputs(args.output)
@@ -276,7 +276,7 @@ def test_conformer_prepare_records_samples_guidance_and_settings(tmp_path, monke
         *((m, arm) for m in models for arm in ("off", "rgi")),
         ("boltz1", "g-only"),
         ("bioemu2", "g-only"),
-        ("intellifold-v2", "g-only"),
+        ("intellifold", "g-only"),
     }
     assert {j["samples"] for j in jobs} == {5} and {j["seed"] for j in jobs} == {0}
     for item in jobs:
@@ -284,8 +284,8 @@ def test_conformer_prepare_records_samples_guidance_and_settings(tmp_path, monke
         assert item["guidance"] == expected
         assert item["checkout"] == MODELS[item["model"]]["checkout"]
     assert manifest["version"] == 2 and manifest["samples"] == 5
-    assert manifest["models"]["rf3"]["settings"]["steps"] == 50
-    assert manifest["models"]["rf3"]["guidance"] is None
+    assert manifest["models"]["rosettafold3"]["settings"]["steps"] == 50
+    assert manifest["models"]["rosettafold3"]["guidance"] is None
     assert manifest["models"]["boltz1"]["guidance"]["flags"] == ["--use_potentials"]
     assert manifest["job_models"] == [j["model"] for j in jobs]
 
@@ -536,7 +536,7 @@ def test_slurm_scripts_are_valid_bash(script):
 
 
 def test_receipts_record_no_absolute_paths_in_prepared_inputs(tmp_path):
-    args = arguments(tmp_path, models=["rf3", "mol-1", "bioemu2", "opendde-v1"])
+    args = arguments(tmp_path, models=["rosettafold3", "mol-1", "bioemu2", "opendde"])
     prepare(args)
     for path in Path(args.output, "jobs").rglob("*"):
         if path.is_file():
@@ -557,20 +557,20 @@ def test_array_chunks_stay_below_the_array_size_limit():
 
 
 def test_incomplete_selection_and_submit_dry_run(tmp_path, capsys):
-    args = arguments(tmp_path, models=["rf3", "protenix-v1", "chai-1"])
+    args = arguments(tmp_path, models=["rosettafold3", "protenix-v1", "chai-1"])
     prepare(args)
     capsys.readouterr()
     manifest = read_json(args.output / "manifest.json")
     done = [
         path
         for path, model in zip(manifest["jobs"], manifest["job_models"])
-        if model == "rf3"
+        if model == "rosettafold3"
     ][0]
     write_json((args.output / done).with_name("complete.json"), {})
     runtime = tmp_path / "missing.yaml"
-    run(run_args(args.output, runtime, model=["rf3"], count=True, incomplete=True))
+    run(run_args(args.output, runtime, model=["rosettafold3"], count=True, incomplete=True))
     assert capsys.readouterr().out.split() == ["1"]
-    run(run_args(args.output, runtime, model=["rf3"], array_chunks=1, incomplete=True))
+    run(run_args(args.output, runtime, model=["rosettafold3"], array_chunks=1, incomplete=True))
     assert capsys.readouterr().out.splitlines() == ["1\t0"]
     if shutil.which("uv") is None:
         pytest.skip("uv is required for the submission helper")
@@ -588,7 +588,7 @@ def test_incomplete_selection_and_submit_dry_run(tmp_path, capsys):
     assert "RGI_BENCH_TASK_OFFSET=1" in sm89[1]
     assert "--dependency=afterany:JOB_OF_OFFSET_0" in sm89[1]
     assert all("--array=0%3" in line for line in sm89)
-    assert sum("--array=0%5" in line and "rf3" in line for line in lines) == 2
+    assert sum("--array=0%5" in line and "rosettafold3" in line for line in lines) == 2
     assert sum("--array=0%1" in line and "-p q4,maxq" in line for line in lines) == 2
     result = subprocess.run(
         [
@@ -596,7 +596,7 @@ def test_incomplete_selection_and_submit_dry_run(tmp_path, capsys):
             str(ROOT / "slurm/submit.sh"),
             str(args.output),
             "-m",
-            "rf3 chai-1",
+            "rosettafold3 chai-1",
             "-s",
             "--min-protein-length 100",
             "--large-memory",
@@ -609,7 +609,7 @@ def test_incomplete_selection_and_submit_dry_run(tmp_path, capsys):
     gpu, chai = [line.replace("\\", "") for line in result.stdout.splitlines()]
     assert "-p maxq" in gpu and "--array=0-1%5" in gpu
     assert "-p maxq" in chai and "--array=0-1%1" in chai
-    assert gpu.rstrip().endswith("rf3 --min-protein-length 100")
+    assert gpu.rstrip().endswith("rosettafold3 --min-protein-length 100")
     assert chai.rstrip().endswith("chai-1 --min-protein-length 100")
     result = subprocess.run(
         ["bash", str(ROOT / "slurm/submit.sh"), str(args.output), "-m", "nope"],
@@ -651,7 +651,7 @@ def test_size_limits_select_systems_at_preparation_and_execution(
         tmp_path,
         "conformer",
         single_sequence=False,
-        models=["rf3"],
+        models=["rosettafold3"],
         arms=["off"],
         max_protein_length=4,
         limit=None,
@@ -677,7 +677,7 @@ def test_size_limits_select_systems_at_preparation_and_execution(
         prepare(
             arguments(
                 tmp_path,
-                models=["rf3"],
+                models=["rosettafold3"],
                 max_protein_length=10,
                 output=tmp_path / "protein",
             )
@@ -718,8 +718,8 @@ def test_scratch_and_cache_must_not_be_links(tmp_path):
 
 
 def test_runs_require_one_engine_source_for_every_model(tmp_path, monkeypatch):
-    check_engine(tmp_path, "rf3", ENGINE)
-    assert read_json(tmp_path / "engine.json")["model"] == "rf3"
+    check_engine(tmp_path, "rosettafold3", ENGINE)
+    assert read_json(tmp_path / "engine.json")["model"] == "rosettafold3"
     check_engine(tmp_path, "bioemu2", dict(ENGINE))
     with pytest.raises(ValueError, match="bioemu2 imports rgi_toolkit from /copy"):
         check_engine(
@@ -730,7 +730,7 @@ def test_runs_require_one_engine_source_for_every_model(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="does not import"):
         check_engine(tmp_path, "mol-1", {"python": "3.12"})
 
-    sources = {"rf3": ENGINE, "mol-1": {**ENGINE, "rgi_toolkit_commit": "def"}}
+    sources = {"rosettafold3": ENGINE, "mol-1": {**ENGINE, "rgi_toolkit_commit": "def"}}
     monkeypatch.setattr(
         "run.probe", lambda command, env: sources[env["MODEL_UNDER_TEST"]]
     )
@@ -744,9 +744,9 @@ def test_runs_require_one_engine_source_for_every_model(tmp_path, monkeypatch):
     fresh = tmp_path / "fresh"
     fresh.mkdir()
     with pytest.raises(ValueError, match="different"):
-        check_engines(fresh, ["rf3", "mol-1"], {}, tmp_path)
+        check_engines(fresh, ["rosettafold3", "mol-1"], {}, tmp_path)
     assert not (fresh / "engine.json").exists()
-    assert set(check_engines(fresh, ["rf3"], {}, tmp_path)) == {"rf3"}
+    assert set(check_engines(fresh, ["rosettafold3"], {}, tmp_path)) == {"rosettafold3"}
 
 
 def test_frozen_engine_runtime_example_covers_every_checkout(tmp_path, monkeypatch):
@@ -761,7 +761,7 @@ def test_frozen_engine_runtime_example_covers_every_checkout(tmp_path, monkeypat
         "OPENFOLD3_PYTHON",
         "ESMFOLD2_PYTHON",
         "OPENDDE_PYTHON",
-        "RF3_PYTHON",
+        "ROSETTAFOLD3_PYTHON",
         "BIOEMU2_PYTHON",
         "MOL1_PYTHON",
         "INTELLIFOLD_PYTHON",
@@ -781,4 +781,4 @@ def test_frozen_engine_runtime_example_covers_every_checkout(tmp_path, monkeypat
         assert runtime["env"]["PYTHONPATH"] == "/frozen/src"
     monkeypatch.delenv("RGI_ENGINE_SRC")
     with pytest.raises(ValueError, match="RGI_ENGINE_SRC"):
-        runtime_for(config, "rf3", ROOT)
+        runtime_for(config, "rosettafold3", ROOT)

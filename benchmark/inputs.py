@@ -69,15 +69,15 @@ def write_input(folder, job):
         if rc:
             obj["restraints_config"] = rc
         (folder / "input.yaml").write_text(yaml.safe_dump(obj, sort_keys=False))
-    elif model in {"protenix-v2", "protenix-v1", "opendde-v1", "mol-1"}:
-        obj = _protenix(seq, msa, smiles, enabled, ids=model in {"opendde-v1", "mol-1"})
-        if model == "opendde-v1":
+    elif model in {"protenix-v2", "protenix-v1", "opendde", "mol-1"}:
+        obj = _protenix(seq, msa, smiles, enabled, ids=model in {"opendde", "mol-1"})
+        if model == "opendde":
             obj["modelSeeds"] = [job["seed"]]
         if rc:
             obj["restraints_config"] = rc
         write_json(folder / "input.json", [obj])
-    elif model in {"alphafold3", "intellifold-v2"}:
-        version = 4 if model == "intellifold-v2" else 2
+    elif model in {"alphafold3", "intellifold"}:
+        version = 4 if model == "intellifold" else 2
         obj = _alphafold3(job, seq, msa, smiles, enabled, version)
         if rc:
             obj["restraints_config"] = rc
@@ -118,7 +118,7 @@ def write_input(folder, job):
             if smiles:
                 rc["conformer_restraints"] = {"B": True}
             (folder / "restraints.yaml").write_text(yaml.safe_dump(rc, sort_keys=False))
-    elif model == "rf3":
+    elif model == "rosettafold3":
         obj = {
             "name": "prediction",
             "components": [{"seq": seq, "chain_id": "A"}],

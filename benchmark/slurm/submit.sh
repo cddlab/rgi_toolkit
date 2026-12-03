@@ -39,10 +39,10 @@ done
 # need more than 24 GiB with Chai-1 and more than 32 GiB with ESMFold2.
 class_of() {
     case "$1" in
-        protenix-v2 | protenix-v1 | opendde-v1 | openfold-3) echo sm89 ;;
+        protenix-v2 | protenix-v1 | opendde | openfold-3) echo sm89 ;;
         chai-1) echo chai ;;
         esmfold2) echo esm ;;
-        boltz2 | boltz1 | alphafold3 | rf3 | bioemu2 | mol-1 | intellifold-v2)
+        boltz2 | boltz1 | alphafold3 | rosettafold3 | bioemu2 | mol-1 | intellifold)
             echo gpu ;;
         *) echo "Unknown model: $1" >&2; return 1 ;;
     esac

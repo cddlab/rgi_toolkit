@@ -173,10 +173,10 @@ def test_plddt_is_an_atom_mean_and_missing_values_are_errors(tmp_path):
     with pytest.raises(ValueError, match="missing"):
         plddt(path)
     path.write_text("data_conf\nloop_\n_atom_site.B_iso_or_equiv\n0.8\n0.9\n")
-    assert plddt(path, "rf3")["plddt"] == pytest.approx(85)
+    assert plddt(path, "rosettafold3")["plddt"] == pytest.approx(85)
     path.write_text("data_conf\nloop_\n_atom_site.B_iso_or_equiv\n80\n90\n")
     with pytest.raises(ValueError, match="within"):
-        plddt(path, "rf3")
+        plddt(path, "rosettafold3")
 
 
 def ligand(terminal):

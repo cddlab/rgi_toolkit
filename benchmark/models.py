@@ -45,7 +45,7 @@ PACKAGES = (
     "rdkit",
 )
 # Inputs whose MSA paths are passed to the predictor as absolute paths.
-RESOLVED_INPUTS = {"opendde-v1", "mol-1", "rf3"}
+RESOLVED_INPUTS = {"opendde", "mol-1", "rosettafold3"}
 
 
 def _pop_option(args, names):
@@ -232,7 +232,7 @@ def command(job, runtime):
         if job["restraints"]:
             cmd.extend(["--restraints-config-path", "restraints.yaml"])
         late_recycles = True
-    elif model == "opendde-v1":
+    elif model == "opendde":
         kernels = SETTINGS[model]["kernels"]
         cmd = [
             python,
@@ -301,7 +301,7 @@ def command(job, runtime):
             "--use_rna_msa",
             "false",
         ]
-    elif model == "rf3":
+    elif model == "rosettafold3":
         cmd = [
             python,
             "-c",
@@ -318,7 +318,7 @@ def command(job, runtime):
         checkpoint = runtime.get("ckpt_path") or os.environ.get("RF3_CKPT_PATH")
         if checkpoint:
             cmd.append(f"ckpt_path={checkpoint}")
-    elif model == "intellifold-v2":
+    elif model == "intellifold":
         cmd = [
             python,
             "-m",
@@ -350,7 +350,7 @@ def command(job, runtime):
 
 def resolve_inputs(model):
     data = json.loads(Path("input.json").read_text())
-    if model == "rf3":
+    if model == "rosettafold3":
         data["msa_paths"] = {
             chain: os.path.abspath(path) for chain, path in data["msa_paths"].items()
         }
@@ -396,7 +396,7 @@ def verify_guidance(model):
         from configs.configs_base import model_configs
 
         observed = model_configs["sample_diffusion"]["guidance"]
-    elif model == "opendde-v1":
+    elif model == "opendde":
         from opendde.config.model_base import model_configs
 
         observed = model_configs["sample_diffusion"]["guidance"]
