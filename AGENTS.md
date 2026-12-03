@@ -66,7 +66,7 @@ run cancels an older run for the same branch or pull request.
 **rgi_toolkit** — Restraint-Guided Inference (RGI): inject distance + ligand
 conformer + RMSD restraints into a structure-prediction diffusion loop via gradient
 optimization. Shared by **eleven** integrations — boltz / protenix / chai-lab / openfold-3 /
-esmfold2 / opendde / rf3 / bioemu2 / mol1 (torch) and alphafold3 / intellifold (jax),
+esmfold2 / opendde / rosettafold3 / bioemu2 / mol1 (torch) and alphafold3 / intellifold (jax),
 covering 13 model variants (boltz1+boltz2 and
 protenix v1+v2 each share one adapter). The end-to-end guide for integrating a new tool is the
 `implement-rgi` skill, shared from `.claude/skills/` to `.agents/skills/` (alongside
@@ -400,7 +400,7 @@ for AF3 and IntelliFold; run the whole process on the JAX CPU platform to use CP
 
 #### Framework adapters
 
-(`{boltz,protenix,chai,openfold3,esmfold2,opendde,rf3,bioemu2,mol1,alphafold3,intellifold}/adapter.py` —
+(`{boltz,protenix,chai,openfold3,esmfold2,opendde,rosettafold3,bioemu2,mol1,alphafold3,intellifold}/adapter.py` —
 framework-free EXCEPT boltz, whose feats arrive as native torch tensors so its adapter
 imports torch (read at batch 0); the others import no framework. AF3's CCD/SMILES mol
 resolution lives in a thin in-tool shim
@@ -410,7 +410,7 @@ data): implement `iter_atoms()` (→
 `num_atoms()`, `get_elements()`, `iter_ligand_confs()` (→
 `LigandConf(mol, conf_coords, global_indices, stereo_mol=...)` for conformer + VdW;
 `stereo_mol` is the optional source SMILES graph renumbered to coordinate order). The five tools whose
-features arrive as a **biotite `AtomArray`** (protenix / openfold3 / opendde / rf3 / mol1) share
+features arrive as a **biotite `AtomArray`** (protenix / openfold3 / opendde / rosettafold3 / mol1) share
 `_biotite_adapter.py` (`biotite_get_elements` / `biotite_ligand_confs`) rather than each
 re-deriving elements + ligand conformers — extend that module, not the call sites.
 
@@ -419,11 +419,11 @@ from its actual atom-to-token map. IntelliFold reuses the AF3 adapter and obtain
 CCD/SMILES molecules from `intellifold.rgi.build_restraints`. Its JAX loop takes
 the scan minimizer as a numeric pytree so targets remain dynamic across inputs.
 
-RF3 receives the final atom-to-token map, reference positions and reference-space IDs
+RoseTTAFold3 receives the final atom-to-token map, reference positions and reference-space IDs
 from the tool-side shim, which also normalizes AtomWorks entity types and resolves
 source ligand chemistry. Its `resid` follows the actual per-chain token order, including
 atomized ligands and modified residues. Conformer flags are opt-in component metadata;
-they are independent of RF3's native ground-truth conformer conditioning.
+they are independent of RoseTTAFold3's native ground-truth conformer conditioning.
 
 Chai maps source SMILES atoms by name and renumbers the complete source graph. Do not
 rebuild that graph from elements and bond orders: formal charges and explicit H counts

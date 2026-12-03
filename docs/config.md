@@ -3,7 +3,7 @@
 [Documentation index](README.md)
 
 Every RGI tool is driven by one `restraints_config` dict: a YAML/JSON block
-for Boltz, Protenix, Chai, AlphaFold3, OpenFold3, OpenDDE, RF3, and BioEmu2, or a Python
+for Boltz, Protenix, Chai, AlphaFold3, OpenFold3, OpenDDE, RoseTTAFold3, and BioEmu2, or a Python
 dict for ESMFold2. See each tool's guide for where to place it.
 This page covers built-in geometry, conformer and RMSD restraints, and custom
 expressions or Python functions,

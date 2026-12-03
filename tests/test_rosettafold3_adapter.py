@@ -1,4 +1,4 @@
-"""RF3 atom order, token ordinals, reference geometry and chemical graph mapping."""
+"""RoseTTAFold3 atom order, token ordinals, reference geometry and chemical graph mapping."""
 
 import subprocess
 import sys
@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from rdkit import Chem
 
-from rgi_toolkit.rf3.adapter import RF3Adapter
+from rgi_toolkit.rosettafold3.adapter import RoseTTAFold3Adapter
 from tests.test_adapters_shared import _FakeAtomArray
 
 
@@ -42,7 +42,7 @@ def adapter(**overrides):
         mol_types=["protein"] * 5 + ["ligand"] * 2,
     )
     values.update(overrides)
-    return RF3Adapter(atom_array(), **values)
+    return RoseTTAFold3Adapter(atom_array(), **values)
 
 
 def test_processed_rows_and_per_chain_tokens_ignore_author_numbers():
@@ -102,7 +102,7 @@ def test_incompatible_source_graph_fails_loudly():
     ],
 )
 def test_misaligned_or_invalid_features_are_rejected(field, value):
-    with pytest.raises(ValueError, match="RF3"):
+    with pytest.raises(ValueError, match="RoseTTAFold3"):
         adapter(**{field: value})
 
 
@@ -111,7 +111,7 @@ def test_import_is_framework_free():
         [
             sys.executable,
             "-c",
-            "import sys; import rgi_toolkit.rf3.adapter; "
+            "import sys; import rgi_toolkit.rosettafold3.adapter; "
             "assert not {'torch', 'jax', 'rf3', 'foundry', 'atomworks', 'biotite'} & sys.modules.keys()",
         ],
         check=True,

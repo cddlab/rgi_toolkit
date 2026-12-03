@@ -76,8 +76,8 @@ The bundled examples cover five categories across eleven predictor integrations:
 | [Ligand dissociation](examples/ligand-dissociation/) | MDM2–p53 | Chain-centroid distance of 30 Å |
 
 Each category includes a `run.sh` for Boltz-2, Protenix v2, AlphaFold3, OpenFold-3,
-Chai-1, ESMFold2, OpenDDE, RF3, BioEmu2, Mol-1 and IntelliFold v2. RF3 examples
-are included here, such as [the RF3 distance example](examples/distance/rf3/).
+Chai-1, ESMFold2, OpenDDE, RoseTTAFold3, BioEmu2, Mol-1 and IntelliFold. RoseTTAFold3 examples
+are included here, such as [the RoseTTAFold3 distance example](examples/distance/rosettafold3/).
 See the [example guide](examples/README.md) for predictor-specific environments,
 MSA inputs, reference structures and run commands.
 
@@ -115,11 +115,11 @@ The backends below refer to the local predictor integrations.
 | **ESMFold2** | esmfold2 | PyTorch | [ESMFold2](docs/esmfold2_restr.md) |
 | **OpenFold-3** | openfold-3 | PyTorch | [OpenFold-3](docs/openfold-3_restr.md) |
 | **Chai-1** | chai-lab | PyTorch | [Chai-1](docs/chai-lab_restr.md) |
-| **OpenDDE v1** | opendde | PyTorch | [OpenDDE](docs/opendde_restr.md) |
-| **RF3** | foundry | PyTorch | [RF3](docs/foundry_restr.md) |
+| **OpenDDE** | opendde | PyTorch | [OpenDDE](docs/opendde_restr.md) |
+| **RoseTTAFold3** | foundry | PyTorch | [RoseTTAFold3](docs/foundry_restr.md) |
 | **BioEmu2** | bioemu2 | PyTorch | [BioEmu2](docs/bioemu2_restr.md) |
 | **Mol-1** | mol1 | PyTorch | [Mol-1](docs/mol1_restr.md) |
-| **IntelliFold v2** | intellifold | JAX | [IntelliFold](docs/intellifold_restr.md) |
+| **IntelliFold** | intellifold | JAX | [IntelliFold](docs/intellifold_restr.md) |
 
 Each guide covers installation, input configuration and the prediction command.
 The [documentation index](docs/README.md) also summarizes where each predictor

@@ -577,10 +577,10 @@ def _chemistry_adapter(tool, source, smiles):
         "smiles_by_chain": {"B": smiles},
         "ref_pos": coords[None],
     }
-    if tool == "rf3":
-        from rgi_toolkit.rf3.adapter import RF3Adapter
+    if tool == "rosettafold3":
+        from rgi_toolkit.rosettafold3.adapter import RoseTTAFold3Adapter
 
-        return RF3Adapter(
+        return RoseTTAFold3Adapter(
             aa,
             atom_to_token_map=np.arange(n_atoms),
             ref_pos=coords,
@@ -614,7 +614,7 @@ def _chemistry_adapter(tool, source, smiles):
         "protenix",
         "openfold3",
         "opendde",
-        "rf3",
+        "rosettafold3",
     ],
 )
 @pytest.mark.parametrize(

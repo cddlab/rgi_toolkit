@@ -168,7 +168,7 @@ reference for "how small this should be."
 ## Framework selection
 
 - **PyTorch (eager loop)** — boltz, protenix, OpenDDE, chai-lab, openfold-3, esmfold2,
-  RF3, BioEmu2, and Mol-1. The
+  RoseTTAFold3, BioEmu2, and Mol-1. The
   adapter lives in `rgi_toolkit/<tool>/adapter.py` (it receives a plain dict/array and
   imports no framework code — **except boltz**, whose feats arrive as native torch
   tensors so its adapter imports torch, read at batch 0). Call `minimize` each step.
@@ -177,7 +177,7 @@ reference for "how small this should be."
   (openfold-3 → take geometry from the reference-conformer feature), or real coords
   but no bonds (chai → perceive connectivity), or an over-broad ligand flag (use the
   entity type, not biotite `hetero`). See pitfalls 10–12.
-- **JAX (JIT / lax.scan)** — AlphaFold3 and IntelliFold v2. The framework-free adapter ALSO lives in
+- **JAX (JIT / lax.scan)** — AlphaFold3 and IntelliFold. The framework-free adapter ALSO lives in
   rgi_toolkit (`rgi_toolkit/alphafold3/adapter.py`), like the torch tools; only a thin
   **in-tool shim** (`alphafold3_restr/.../restraints/adapter.py` `build_af3_adapter`)
   does the one alphafold3-coupled step — resolve each ligand's CCD/SMILES RDKit mol +

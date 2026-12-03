@@ -2,7 +2,7 @@
 
 ## PyTorch (eager loop)
 
-Boltz, Protenix, OpenDDE, Chai-1, OpenFold-3, ESMFold2, RF3, BioEmu2, and Mol-1
+Boltz, Protenix, OpenDDE, Chai-1, OpenFold-3, ESMFold2, RoseTTAFold3, BioEmu2, and Mol-1
 use the PyTorch path.
 
 - **autograd under `inference_mode`**: predict loops often run inside
@@ -25,7 +25,7 @@ ESMFold2's native implementation is under `esm_restr/esm/models/esmfold2/`:
 forward it, and `layers.py` applies the sampling hook. The old `transformers_restr` model
 implementation and installed-package copy workaround are no longer needed.
 
-## JAX (JIT / `lax.scan`) — AlphaFold3 and IntelliFold v2
+## JAX (JIT / `lax.scan`) — AlphaFold3 and IntelliFold
 
 - **adapter placement**: the framework-free adapter lives in rgi_toolkit
   (`rgi_toolkit/alphafold3/adapter.py`), like the torch tools; only a thin in-tool shim
