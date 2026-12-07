@@ -73,9 +73,13 @@ protenix v1+v2 each share one adapter). The end-to-end guide for integrating a n
 `generate-rgi-config` for authoring a config, `sync-upstream`, `create-github-release`).
 Per-tool as-built integration write-ups live in `docs/<tool>.md` (one per tool); the shared
 config + selection-DSL surface is `docs/config.md`. `examples/` holds ready-to-run samples
-organized by restraint type and predictor:
-distance, angle, RMSD, custom, and MDM2-p53 ligand dissociation for eleven predictors,
-each with a `run.sh`. Reuse those fixtures instead of authoring new ones.
+organized by restraint type and predictor: distance, angle, RMSD, custom, MDM2-p53 ligand
+dissociation, and five single-ligand demonstrations (`ligand-pose-dihedral`,
+`ligand-pose-improper`, `ligand-chiral-invert`, `ligand-pose-dist`, `ligand-pocket`) for
+eleven predictors, each with a `run.sh`. Reuse those fixtures instead of authoring new ones.
+The ligand demonstrations are generated from `benchmark/protocols/demos.yaml` by
+`benchmark/demos.py examples`, which resolves each predictor's own ligand atom names;
+edit the protocol and regenerate instead of hand-editing the inputs.
 
 Design = **3 layers + autodiff + static shapes + GPU-complete optimization**:
 

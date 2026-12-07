@@ -1,7 +1,7 @@
 # rgi_toolkit RGI examples
 
-Examples of distance, angle, RMSD, custom, and ligand-dissociation restraints.
-Inputs are organized as `<type>/<tool>/`, with a `run.sh` for each model.
+Examples of distance, angle, RMSD, custom, ligand-dissociation, and single-ligand
+restraints. Inputs are organized as `<type>/<tool>/`, with a `run.sh` for each model.
 Each input includes its restraint settings inline. Each example type
 contains one setting per model.
 
@@ -12,6 +12,11 @@ contains one setting per model.
 | `rmsd/` | QBP | Open/closed reference RMSD targets of 2.65/2.65 Å on 220 common Cα atoms |
 | `custom/dist-diff/` | DgoT, 419 residues | ΔD = D_in − D_out = 0.8 Å |
 | `ligand-dissociation/` | MDM2–p53 | Chain-centroid distance of 30.0 Å |
+| `ligand-pose-dihedral/` | PDB 1LLB | Ligand ring dihedral of −132.5°, the crystal value |
+| `ligand-pose-improper/` | PDB 6YIJ | Ligand ring improper angle of 176.4°, the crystal value |
+| `ligand-chiral-invert/` | PDB 8BVD | Chiral volume of +2.473 Å³, the inverted stereocenter |
+| `ligand-pose-dist/` | PDB 2Q9M | Four ligand atoms against pocket atoms or a reference ligand |
+| `ligand-pocket/` | PDB 4MKV | Ligand centroid within 1.0 Å of the reference ligand centroid |
 
 The eleven predictors covered here are `boltz-2`, `protenix-v2`, `alphafold3`,
 `openfold-3`, `chai`, `esmfold2`, `opendde`, `rosettafold3`, `bioemu2`, `mol1`, and `intellifold`.
@@ -31,7 +36,9 @@ Run these commands from the RGI-toolkit checkout on a GPU compute node. Each
 runner locates the matching predictor fork as a sibling of `RGI-toolkit/` and
 uses its existing venv or Pixi environment. See [the integration guides](../docs/)
 for installation. Protenix-v2 is selected explicitly and requires a supported
-sm_89 GPU in this integration.
+sm_89 GPU in this integration. The RoseTTAFold3 runners read the checkpoint from
+the location that `rf3` searches by default; set `RF3_CKPT_PATH` when the weights
+are installed elsewhere.
 
 All runners request one diffusion sample. OpenFold3 and Chai also request one
 model/trunk sample. The restraint minimizer is CG with the default strong-Wolfe
@@ -115,6 +122,45 @@ ESMFold2 requires a full A3M for each chain. MSA paths are resolved from the
 calling directory, and each query must match its chain. Each dissociation
 runner accepts an optional input path and defaults to its `mdm2_p53_30.00`
 configuration.
+
+## Single-ligand demonstrations
+
+The five ligand examples restrain one protein–ligand complex of the ligand conformer
+benchmark, with each target taken from the crystal structure of that entry. Every input
+also carries the conformer restraints, so a prediction with the conformer restraints alone
+is the control: copy the input and delete the dihedral, improper, chiral, or distance
+section. Run them like the other examples:
+
+```bash
+bash examples/ligand-pose-dihedral/boltz-2/run.sh
+bash examples/ligand-pose-dist/alphafold3/run.sh 2q9m_template.json
+MSA_A3M=inputs/4mkv.a3m bash examples/ligand-pocket/esmfold2/run.sh
+```
+
+These two systems are restrained against their own crystal structure, so the targets are
+only reachable when the predictor folds the receptor correctly. The runners therefore
+request an MSA, unlike the other example categories. A prediction whose receptor is wrong
+places the pocket atoms tens of Ångström apart, and the restraints then pull the ligand
+apart instead of moving it: check the receptor before reading a failure as a restraint
+problem.
+
+`ligand-pose-dist/` holds two settings: `*_contacts` restrains each of four ligand atoms
+to the pocket atom nearest to it in the crystal structure, and `*_template` restrains the
+same atoms to the corresponding atoms of the crystal ligand, read from the reference PDB
+in the example directory. `ligand-pocket/` restrains the whole ligand centroid to the
+reference ligand centroid. The reference structures are superposed on the pocket Cα atoms
+of the prediction, and `move` lets only the ligand follow the restraint.
+
+Each predictor names the atoms of a SMILES ligand in its own way, so the selections differ
+between the model directories even though the restrained atoms are the same: AlphaFold3,
+IntelliFold, Protenix, OpenDDE, Mol-1, OpenFold3, and Chai number each element from 1 in
+the order of the SMILES string, RoseTTAFold3 numbers from 0, and Boltz and ESMFold2 use the
+canonical atom ranking of the hydrogenated molecule. BioEmu2 assigns ligand atom names
+while it runs, so it is only included in `ligand-pocket/`, whose selection is a whole chain.
+
+These inputs are generated from `benchmark/protocols/demos.yaml` by
+`benchmark/demos.py examples`; change the protocol and regenerate rather than editing them
+by hand.
 
 ## Validation
 

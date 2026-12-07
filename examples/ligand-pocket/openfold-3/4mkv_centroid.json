@@ -1,0 +1,61 @@
+{
+  "seeds": [
+    0
+  ],
+  "queries": {
+    "4mkv_centroid": {
+      "chains": [
+        {
+          "molecule_type": "protein",
+          "chain_ids": [
+            "A"
+          ],
+          "sequence": "GFKAGVKDYKLTYYTPDYQTKDTDILAAFRVTPQPGVPPEEAGAAVAAESSTGTWTTVWTDGLTSLDRYKGRCYEIEPVPGEDNQFIAYVAYPLDLFEEGSVTNMFTSIVGNVFGFKALRALRLEDLRIPYAYVKTFQGPPHGIQVERDKLNKYGRPLLGCTIKPKLGLSAKNYGRAVYECLRGGLDFTKDDENVNSQPFMRWRDRFLFCAEAIYKSQAETGEIKGHYLNATAGTCEEMLKRAVFARELGVPIVMHDYLTGGFTANTTLSHYCRDNGLLLHIHRAMHAVIDRQKNHGMHFRVLAKALRLSGGDHIHAGTVVGKLEGEREITLGFVDLLRDDYIKKDRSRGIYFTQDWVSLPGVIPVASGGIHVWHMPALTEIFGDDSVLQFGGGTLGHPWGNAPGAVANRVALEACVQARNEGRDLAREGNAIIREACKWSPELAAACEVWKEIKFEF"
+        },
+        {
+          "molecule_type": "ligand",
+          "chain_ids": [
+            "B"
+          ],
+          "smiles": "CC1=CC(=O)CC(C)(C)[C@@]1(O)/C=C/C(C)=C\\C(=O)O",
+          "conformer_restraints": true
+        }
+      ],
+      "restraints_config": {
+        "verbose": true,
+        "gpu": true,
+        "max_iter": 100,
+        "method": "CG",
+        "conformer_restraints_config": {
+          "start_sigma": 1.0,
+          "relax_force_field": {
+            "ligand": "uff"
+          },
+          "vdw": {
+            "weight": 1,
+            "mode": "intermolecular",
+            "scale": 0.775
+          }
+        },
+        "distance_restraints_config": [
+          {
+            "atom_selection1": "chain B",
+            "atom_selection2": "ref1 and chain L",
+            "move": 1,
+            "refs": {
+              "ref1": {
+                "ref_pdb": "../4mkv_reference.pdb",
+                "atom_selection_ref_fit": "chain A and name CA and resid 18 19 20 21 22 23 24 25 26 27 28 74 75 76 77 87 88 89 90 91 126 127 128 129 130 343 344 345 346 347 351 352 353 354 355 356",
+                "atom_selection_target_fit": "chain A and name CA and resid 18 19 20 21 22 23 24 25 26 27 28 74 75 76 77 87 88 89 90 91 126 127 128 129 130 343 344 345 346 347 351 352 353 354 355 356",
+                "pairing": "align"
+              }
+            },
+            "flat-bottomed2": {
+              "target_distance2": 1.0
+            }
+          }
+        ]
+      }
+    }
+  }
+}

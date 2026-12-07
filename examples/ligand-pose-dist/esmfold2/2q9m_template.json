@@ -1,0 +1,97 @@
+{
+  "sequences": [
+    {
+      "id": "A",
+      "sequence": "PVSEKQLAEVVANTITPLMKAQSVPGMAVAVIYQGKPHYYTFGKADIAANKPVTPQTLFELGSISKTFTGVLGGDAIARGEISLDDAVTRYWPQLTGKQWQGIRMLDLATYTAGGLPLQVPDEVTDNASLLRFYQNWQPQWKPGTTRLYANASIGLFGALAVKPSGMPYEQAMTTRVLKPLKLDHTWINVPKAEEAHYAWGYRDGKAVRVSPGMLDAQAYGVKTNVQDMANWVMANMAPENVADASLKQGIALAQSRYWRIGSMYQGLGWEMLNWPVEANTVVEGSDSKVALAPLPVAEVNPPAPPVKASWVHKTGSTGGFGSYVAFIPEKQIGIVMLANTSYPNPARVEAAYHILEAL"
+    }
+  ],
+  "ligands": [
+    {
+      "id": "B",
+      "smiles": "C/C=C(/C=O)[C@@H]1NC(C(=O)O)=C2[C@@H](OC)CCC[C@@H]21"
+    }
+  ],
+  "restraints_config": {
+    "verbose": true,
+    "gpu": true,
+    "max_iter": 100,
+    "method": "CG",
+    "conformer_restraints_config": {
+      "start_sigma": 1.0,
+      "relax_force_field": {
+        "ligand": "uff"
+      },
+      "vdw": {
+        "weight": 1,
+        "mode": "intermolecular",
+        "scale": 0.775
+      }
+    },
+    "distance_restraints_config": [
+      {
+        "atom_selection1": "chain B and name C31",
+        "atom_selection2": "ref1 and chain L and name C15",
+        "move": 1,
+        "refs": {
+          "ref1": {
+            "ref_pdb": "../2q9m_reference.pdb",
+            "atom_selection_ref_fit": "chain A and name CA and resid 60 61 62 63 64 65 66 117 118 119 149 150 151 152 216 219 220 221 286 287 288 289 290 291 292 293 314 315 316 317 318 319 321 322 323 324 342 343 344 345",
+            "atom_selection_target_fit": "chain A and name CA and resid 60 61 62 63 64 65 66 117 118 119 149 150 151 152 216 219 220 221 286 287 288 289 290 291 292 293 314 315 316 317 318 319 321 322 323 324 342 343 344 345",
+            "pairing": "align"
+          }
+        },
+        "flat-bottomed2": {
+          "target_distance2": 0.5
+        }
+      },
+      {
+        "atom_selection1": "chain B and name C28",
+        "atom_selection2": "ref1 and chain L and name C2",
+        "move": 1,
+        "refs": {
+          "ref1": {
+            "ref_pdb": "../2q9m_reference.pdb",
+            "atom_selection_ref_fit": "chain A and name CA and resid 60 61 62 63 64 65 66 117 118 119 149 150 151 152 216 219 220 221 286 287 288 289 290 291 292 293 314 315 316 317 318 319 321 322 323 324 342 343 344 345",
+            "atom_selection_target_fit": "chain A and name CA and resid 60 61 62 63 64 65 66 117 118 119 149 150 151 152 216 219 220 221 286 287 288 289 290 291 292 293 314 315 316 317 318 319 321 322 323 324 342 343 344 345",
+            "pairing": "align"
+          }
+        },
+        "flat-bottomed2": {
+          "target_distance2": 0.5
+        }
+      },
+      {
+        "atom_selection1": "chain B and name O22",
+        "atom_selection2": "ref1 and chain L and name O11",
+        "move": 1,
+        "refs": {
+          "ref1": {
+            "ref_pdb": "../2q9m_reference.pdb",
+            "atom_selection_ref_fit": "chain A and name CA and resid 60 61 62 63 64 65 66 117 118 119 149 150 151 152 216 219 220 221 286 287 288 289 290 291 292 293 314 315 316 317 318 319 321 322 323 324 342 343 344 345",
+            "atom_selection_target_fit": "chain A and name CA and resid 60 61 62 63 64 65 66 117 118 119 149 150 151 152 216 219 220 221 286 287 288 289 290 291 292 293 314 315 316 317 318 319 321 322 323 324 342 343 344 345",
+            "pairing": "align"
+          }
+        },
+        "flat-bottomed2": {
+          "target_distance2": 0.5
+        }
+      },
+      {
+        "atom_selection1": "chain B and name C33",
+        "atom_selection2": "ref1 and chain L and name C17",
+        "move": 1,
+        "refs": {
+          "ref1": {
+            "ref_pdb": "../2q9m_reference.pdb",
+            "atom_selection_ref_fit": "chain A and name CA and resid 60 61 62 63 64 65 66 117 118 119 149 150 151 152 216 219 220 221 286 287 288 289 290 291 292 293 314 315 316 317 318 319 321 322 323 324 342 343 344 345",
+            "atom_selection_target_fit": "chain A and name CA and resid 60 61 62 63 64 65 66 117 118 119 149 150 151 152 216 219 220 221 286 287 288 289 290 291 292 293 314 315 316 317 318 319 321 322 323 324 342 343 344 345",
+            "pairing": "align"
+          }
+        },
+        "flat-bottomed2": {
+          "target_distance2": 0.5
+        }
+      }
+    ]
+  }
+}

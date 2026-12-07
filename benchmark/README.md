@@ -1,7 +1,8 @@
 # RGI benchmarks
 
-Five protocols, thirteen RGI-enabled model variants from eleven predictor
-checkouts, matched comparison arms, and structural evaluation. Results, figures,
+Five protocols, single-system demonstrations of the remaining restraint types,
+thirteen RGI-enabled model variants from eleven predictor checkouts, matched
+comparison arms, and structural evaluation. Results, figures,
 and manuscript exports identify models by the variant identifiers below.
 
 | Protocol | System | Measurements |
@@ -203,6 +204,36 @@ uv run python evaluate.py runs/distance --config evaluation.local.yaml
 
 `--single-sequence` replaces `--msa` for input/integration checks and defaults to
 `vanilla rgi`. It is recorded as a different experiment and cannot use `ms`.
+
+## Restraint-type demonstrations
+
+`demos.py` covers the restraint types the five protocols do not measure. Each
+demonstration in `protocols/demos.yaml` uses one entry of the ligand conformer dataset
+and takes its target from that entry's crystal structure: a dihedral or improper angle
+that corrects a ligand pose (PDB 1LLB, 6YIJ), an inverted stereocenter (8BVD), ligand
+atoms restrained to pocket atoms or to a reference ligand (2Q9M), and a ligand centroid
+moved into its pocket (4MKV). Ligand atoms are selected by their index in the SMILES
+graph, and each model's own atom names are resolved when the inputs are written.
+
+```bash
+uv run python prepare.py conformer --models alphafold3 --output runs/conformer   # dataset cache
+uv run python demos.py prepare --models alphafold3 --output runs/demos
+uv run python run.py runs/demos
+uv run python demos.py analyze runs/demos
+```
+
+The jobs run with the shared `run.py`, so `--array`, `--scratch`, and the Slurm
+helpers apply unchanged. Every demonstration is prepared in three conditions: the
+unrestrained prediction (`off`), the ligand conformer restraints alone (`rgi-t0`), and the
+conformer restraints together with the demonstrated restraint (`rgi-t1`, and `rgi-t2` for
+the second variant of the ligand-pose demonstration). `demos.py analyze` writes the
+restrained quantity and the ligand RMSD to the crystal pose for every prediction.
+
+`demos.py scan <conformer run>` lists the ligand poses of a finished conformer run whose
+torsions or ring orientations differ from the crystal ligand, with the ligand RMSD that
+turning each torsion back would give. The 1LLB and 6YIJ demonstrations were selected this
+way. `demos.py examples` writes the inputs under `../examples`; BioEmu2 is skipped where
+the selection names individual ligand atoms, because it assigns those names at run time.
 
 ## Predictor environments
 

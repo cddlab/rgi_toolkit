@@ -128,7 +128,8 @@ def check_restraints(log, job):
     if not uses_rgi(job["arm"]):
         return
     inventories = [line for line in log.splitlines() if "built spec:" in line]
-    for term in TERMS[job["benchmark"]]:
+    # Demonstrations restrain one named term per job and carry their own list.
+    for term in job.get("terms") or TERMS[job["benchmark"]]:
         counts = [
             int(n) for line in inventories for n in re.findall(rf"\b{term}=(\d+)", line)
         ]

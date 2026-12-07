@@ -1,0 +1,69 @@
+{
+  "name": "2q9m_contacts",
+  "components": [
+    {
+      "seq": "PVSEKQLAEVVANTITPLMKAQSVPGMAVAVIYQGKPHYYTFGKADIAANKPVTPQTLFELGSISKTFTGVLGGDAIARGEISLDDAVTRYWPQLTGKQWQGIRMLDLATYTAGGLPLQVPDEVTDNASLLRFYQNWQPQWKPGTTRLYANASIGLFGALAVKPSGMPYEQAMTTRVLKPLKLDHTWINVPKAEEAHYAWGYRDGKAVRVSPGMLDAQAYGVKTNVQDMANWVMANMAPENVADASLKQGIALAQSRYWRIGSMYQGLGWEMLNWPVEANTVVEGSDSKVALAPLPVAEVNPPAPPVKASWVHKTGSTGGFGSYVAFIPEKQIGIVMLANTSYPNPARVEAAYHILEAL",
+      "chain_id": "A"
+    },
+    {
+      "smiles": "C/C=C(/C=O)[C@@H]1NC(C(=O)O)=C2[C@@H](OC)CCC[C@@H]21",
+      "chain_id": "B",
+      "conformer_restraints": true
+    }
+  ],
+  "restraints_config": {
+    "verbose": true,
+    "gpu": true,
+    "max_iter": 100,
+    "method": "CG",
+    "conformer_restraints_config": {
+      "start_sigma": 1.0,
+      "relax_force_field": {
+        "ligand": "uff"
+      },
+      "vdw": {
+        "weight": 1,
+        "mode": "intermolecular",
+        "scale": 0.775
+      }
+    },
+    "distance_restraints_config": [
+      {
+        "atom_selection1": "chain B and name C9",
+        "atom_selection2": "chain A and resid 288 and name OG",
+        "move": 1,
+        "flat-bottomed": {
+          "target_distance1": 3.28,
+          "target_distance2": 3.88
+        }
+      },
+      {
+        "atom_selection1": "chain B and name C1",
+        "atom_selection2": "chain A and resid 63 and name OG",
+        "move": 1,
+        "flat-bottomed": {
+          "target_distance1": 2.39,
+          "target_distance2": 2.99
+        }
+      },
+      {
+        "atom_selection1": "chain B and name O2",
+        "atom_selection2": "chain A and resid 118 and name CD2",
+        "move": 1,
+        "flat-bottomed": {
+          "target_distance1": 3.5,
+          "target_distance2": 4.1
+        }
+      },
+      {
+        "atom_selection1": "chain B and name C11",
+        "atom_selection2": "chain A and resid 292 and name CG",
+        "move": 1,
+        "flat-bottomed": {
+          "target_distance1": 4.02,
+          "target_distance2": 4.62
+        }
+      }
+    ]
+  }
+}
