@@ -33,7 +33,7 @@ Custom geometry is defined in `custom/vocabulary.py`.
 - [RMSD](#rmsd_restraints_config-list)
 - [Custom restraints](#custom_restraints_config-list)
 - [Python custom restraints](#python-functions-and-registration)
-- [Features not included in v0.6.0](#features-not-included-in-v060)
+- [Features not included in v1.0.0](#features-not-included-in-v100)
 
 ## Shape
 
@@ -456,7 +456,7 @@ n_1 = b_1 \times b_2, \quad n_2 = b_2 \times b_3, \quad \hat{b}_2 = b_2 / \lVert
 ```
 
 This is the IUPAC sign convention used by RDKit and PyMOL (range $\pm 180^\circ$); releases before
-v0.6.0 used the opposite sign, so signed targets written for them must be negated. It is penalised by
+v1.0.0 used the opposite sign, so signed targets written for them must be negated. It is penalised by
 $`E = \sum w\,\delta^2(\phi)`$ (see Penalty shapes). The `harmonic` shape is **periodicity-safe**: the
 deviation $\phi - t$ is wrapped to $[-180^\circ, 180^\circ]$ before squaring, so e.g. $+179^\circ$
 and $-179^\circ$ count as a $2^\circ$ difference. The `flat-bottomed` shapes use the raw angle and
@@ -1173,10 +1173,10 @@ minimizes size, whereas `harmonic(rg(A), 12.0)` targets a radius of 12 Å. Likew
 `chiral(A,B,C,D)` alone is not a restraint toward a chosen handedness; its sign
 and magnitude need an explicit target or bound.
 
-## Features not included in v0.6.0
+## Features not included in v1.0.0
 
 The following experimental features are available on the `develop` branch but
-are not part of RGI-Toolkit v0.6.0. Configuration parsing rejects their keys.
+are not part of RGI-Toolkit v1.0.0. Configuration parsing rejects their keys.
 `ctx.plane(...)` in a Python custom function is rejected during `setup`, as is a
 polymer-chain opt-in when a conformer term is enabled.
 
@@ -1193,9 +1193,9 @@ polymer-chain opt-in when a conformer term is enabled.
 Each error names the rejected key, for example:
 
 ```text
-`plane_restraints_config` is not part of RGI-Toolkit v0.6.0; it is available as an experimental feature on the develop branch.
+`plane_restraints_config` is not part of RGI-Toolkit v1.0.0; it is available as an experimental feature on the develop branch.
 ```
 
 The polymer opt-in reports `` `conformer_restraints` on a protein/DNA/RNA chain ``
 as the rejected key. The former conformer keys `improper` and `planarity` still
-raise their rename message, which also states that `plane` is not part of v0.6.0.
+raise their rename message, which also states that `plane` is not part of v1.0.0.

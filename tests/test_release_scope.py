@@ -1,4 +1,4 @@
-"""Features outside the v0.6.0 release raise one explicit configuration error."""
+"""Features outside the v1.0.0 release raise one explicit configuration error."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from rgi_toolkit.featurizer import build_spec
 from tests.test_featurizer import _lig_heavy
 
 _SUFFIX = (
-    " is not part of RGI-Toolkit v0.6.0; it is available as an experimental "
+    " is not part of RGI-Toolkit v1.0.0; it is available as an experimental "
     "feature on the develop branch."
 )
 

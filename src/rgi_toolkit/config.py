@@ -182,7 +182,7 @@ class RestraintsConfig:
                 raise ValueError(
                     f"conformer_restraints_config: '{old}' was renamed to 'plane' "
                     "(a best-fit-plane restraint over aromatic rings + sp2 groups), "
-                    "which is not part of RGI-Toolkit v0.6.0; it is available as an "
+                    "which is not part of RGI-Toolkit v1.0.0; it is available as an "
                     "experimental feature on the develop branch."
                 )
         for key in REMOVED_CONFORMER_KEYS:

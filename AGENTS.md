@@ -244,7 +244,7 @@ Design = **3 layers + autodiff + static shapes + GPU-complete optimization**:
 
 An empty conformer block enables bond/angle/chiral/cistrans/vdw at weight 1; absent/null
 blocks disable the layer. Conformer
-restraints are ligand-only in v0.6.0: when a conformer term is enabled,
+restraints are ligand-only in v1.0.0: when a conformer term is enabled,
 `CombinedRestraints.setup` raises if a protein/DNA/RNA `AtomRecord` carries
 `conformer_restraints` (polymer geometry, the monomer library, the conformer `plane` and
 `torsion` terms, standalone planes and the base-pair macro remain experimental on the
@@ -297,7 +297,7 @@ norm floor live only in `energy/_kernels.py`, not the group/custom geometry prim
 `restraints_config` (one source of truth for boltz YAML / protenix JSON / AF3).
 `REMOVED_SECTIONS` (`plane_restraints_config`, `base_pair_restraints_config`) and
 `REMOVED_CONFORMER_KEYS` (`plane`, `torsion`, `monomer_library`) raise
-`_config_util.removed_feature_error`, which states that the feature is not part of v0.6.0
+`_config_util.removed_feature_error`, which states that the feature is not part of v1.0.0
 and is experimental on the `develop` branch; the custom DSL and `ctx.plane` raise the same
 message for `plane()`.
 
@@ -557,7 +557,7 @@ vdw=Iintra+Jinter+Llig/Mbg/Knn+Ppoly/Qnn` log breaks the counts down: `intra` = 
 `inter` + `lig/bg` together = intermolecular (`inter` = restrained-ligand pairs, `lig/bg` =
 fixed background) — confirm `Jinter>0` when you expect ligand-ligand repulsion. The trailing
 `Ppoly/Qnn` is the active-active list (restrained ligand atoms against atoms moved by other
-restraints); it appears only when such atoms exist, and `poly` always reads 0 in v0.6.0
+restraints); it appears only when such atoms exist, and `poly` always reads 0 in v1.0.0
 (e.g. `0poly/32nn`) because no polymer atom is conformer-restrained.
 The verbose `finalize vdw=` adds the static rows AND **both** optimizer-only dynamic halves on
 **both** backends (torch `TorchRestraintOptimizer.dynamic_vdw_energy`, jax the module-level
@@ -597,7 +597,7 @@ energy `energy(ctx) -> scalar`. Two authoring paths, ONE mechanism:
   `centroid`/`rg`/`norm`/`dot`/`coords`/`kabsch`/`rmsd` + penalties + math incl.
   periodicity-safe `wrap`; full table in `docs/config.md`). External-reference RMSD is `rmsd(A,B)`
   (prediction A, reference-backed B); rigid superposition is `kabsch(A,B)`. `plane()` is not
-  part of v0.6.0: the DSL parser and `ctx.plane` raise the develop-branch message.
+  part of v1.0.0: the DSL parser and `ctx.plane` raise the develop-branch message.
   (There is no `ref(sel,r)` function — reference-backing is the `refN and <selection>` string form.)
   Branching is `where(cond, a, b)` **or** the conditional expression `a if cond else b` (`dsl.py`
   lowers `ast.IfExp` to `ctx.where`, and `and`/`or`/`not` to `&`/`|`/negation) — **elementwise, never

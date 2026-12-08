@@ -36,9 +36,9 @@ def finite_float(value, label: str) -> float:
 
 
 def removed_feature_error(key: str, context: str = "") -> ValueError:
-    """Error for configuration keys that are outside the v0.6.0 release."""
+    """Error for configuration keys that are outside the v1.0.0 release."""
     return ValueError(
-        f"`{key}`{context} is not part of RGI-Toolkit v0.6.0; it is available as an "
+        f"`{key}`{context} is not part of RGI-Toolkit v1.0.0; it is available as an "
         "experimental feature on the develop branch."
     )
 

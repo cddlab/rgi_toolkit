@@ -198,7 +198,7 @@ user which E2E fixture would confirm the hook still fires, and offer to submit i
 
 The cheapest fixture that proves the hook actually fires is the **fumarate conformer run**
 (`sbatch_{af3,chai,of3,esm}_plane.sh` + `input_*_plane.*`). Those fixtures set the conformer
-`plane` key, which v0.6.0 rejects with the develop-branch error, so remove that sub-block
+`plane` key, which v1.0.0 rejects with the develop-branch error, so remove that sub-block
 (and any `torsion` sub-block) before submitting. One decisive line:
 
 ```
@@ -209,7 +209,7 @@ built spec: n_active=8 bonds=7 angles=8 chirals=0 cistrans=1 ...
 `n_active=8` / `bonds=7` / `angles=8` / `cistrans=1` is the documented fumarate expectation,
 and it is **identical across tools and backends** — these counts were verified 2026-07-17 on af3
 (jax), chai and openfold-3 (torch) with the earlier fixture that still enabled the conformer
-plane term. The plane-free line above is the expected v0.6.0 output and has not been re-run.
+plane term. The plane-free line above is the expected v1.0.0 output and has not been re-run.
 `n_active=0` is the silent-drop signature: the config parses, the run succeeds, and nothing
 is restrained. Note `finalize cistrans=0.00000` only
 means "satisfied" when the spec reports `cistrans>0` — with `cistrans=0` the same line is a

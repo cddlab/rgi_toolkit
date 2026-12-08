@@ -112,7 +112,7 @@ silent failures:
   at weight 1. Conformer restraints apply to ligands only; an
   opt-in on a protein/DNA/RNA chain raises at setup. VdW uses RDKit elemental radii with
   `scale` default 0.775.
-- **Not in v0.6.0**: `plane_restraints_config`, `base_pair_restraints_config`, the conformer
+- **Not in v1.0.0**: `plane_restraints_config`, `base_pair_restraints_config`, the conformer
   `plane`, `torsion` and `monomer_library` keys, and the custom `plane()` function raise an error
   stating that they are experimental features on the `develop` branch. Do not write them.
 - **ESD switch**: `conformer_restraints_config.use_esd` is a boolean, default `false`.
