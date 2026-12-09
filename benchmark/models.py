@@ -229,6 +229,8 @@ def command(job, runtime):
             "--seed",
             seed,
         ]
+        if job.get("conditioning"):
+            cmd.extend(["--constraint-path", "constraints.csv"])
         if job["restraints"]:
             cmd.extend(["--restraints-config-path", "restraints.yaml"])
         late_recycles = True

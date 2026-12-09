@@ -229,6 +229,28 @@ conformer restraints together with the demonstrated restraint (`rgi-t1`, and `rg
 the second variant of the ligand-pose demonstration). `demos.py analyze` writes the
 restrained quantity and the ligand RMSD to the crystal pose for every prediction.
 
+The two demonstrations that place a ligand -- the ligand-pose (2Q9M) and pocket (4MKV)
+examples -- also state the binding site they restrain as a site a predictor can be given
+directly, in `conditioning:` of `protocols/demos.yaml`: the receptor residues lining the
+crystal ligand, and, for the ligand-pose example, the crystal contact of each restrained
+ligand atom. Boltz-2 and Chai-1 read such a site natively, so adding their conditioning
+arms compares it with the restraints on one input:
+
+```bash
+uv run python demos.py prepare --models boltz2 chai-1 --arms off rgi cond cond-force \
+    --demonstrations ligand-pose-dist ligand-pocket --output runs/demos-conditioning
+```
+
+`cond` gives the site to the predictor and carries no restraints; `cond-force` applies it
+as the guidance potential of Boltz-2, which Chai-1 has no equivalent of and is skipped
+for. `conditioning.py` writes the site in the form each predictor reads -- a `constraints`
+block for Boltz-2 and a restraint table for Chai-1 -- and raises each bound to the lowest
+value that predictor is trained on (4 A for Boltz-2, 6 A for a Chai-1 pocket restraint). A
+Chai-1 restraint is defined between two residues and rejects an atom of a ligand chain, so
+a site that names ligand atoms is given to Chai-1 as the pocket of their residues. For
+every arm of these demonstrations, `demos.py analyze` additionally reports how many of the
+contacts the prediction keeps within the bound the predictor was given.
+
 `demos.py scan <conformer run>` lists the ligand poses of a finished conformer run whose
 torsions or ring orientations differ from the crystal ligand, with the ligand RMSD that
 turning each torsion back would give. The 1LLB and 6YIJ demonstrations were selected this

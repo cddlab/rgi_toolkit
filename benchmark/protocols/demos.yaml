@@ -59,6 +59,11 @@ demonstrations:
   # the orientation as well as the position.
   atoms: [14, 1, 10, 16]
   move: 1
+  # Site given to the predictors that condition on contacts natively: the crystal
+  # contacts of the `contacts` variant, each with the bound its restraints use.
+  conditioning:
+    kind: contacts
+    variant: contacts
   variants:
   - name: contacts
     # Nearest protein heavy atom in the crystal structure, within the cutoff.
@@ -77,6 +82,13 @@ demonstrations:
   kind: distance
   summary: Move a ligand predicted outside the pocket onto the crystal position.
   move: 1
+  # Site given to the predictors that condition on a pocket natively: the residues
+  # lining the crystal ligand, with the bound Boltz-2 applies by default, which is
+  # also the tightest bound a Chai-1 pocket restraint is featurized over.
+  conditioning:
+    kind: pocket
+    cutoff: 5.0
+    max_distance: 6.0
   variants:
   - name: centroid
     # Whole-ligand centroid against the crystal ligand of the reference structure.

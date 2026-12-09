@@ -5,7 +5,7 @@ import copy
 import yaml
 
 from arms import uses_rgi
-from common import write_json
+from common import write_csv, write_json
 from variants import model_id
 
 
@@ -49,6 +49,7 @@ def write_input(folder, job):
     model = model_id(job["model"])
     seq, msa = job["sequence"], job["msa"]
     rc = copy.deepcopy(job["restraints"])
+    given = job.get("conditioning")
     smiles = job.get("smiles")
     enabled = uses_rgi(job["arm"]) and bool(smiles)
     if model in {"boltz2", "boltz1"}:
@@ -66,6 +67,8 @@ def write_input(folder, job):
                     }
                 }
             )
+        if given:
+            obj["constraints"] = given["constraints"]
         if rc:
             obj["restraints_config"] = rc
         (folder / "input.yaml").write_text(yaml.safe_dump(obj, sort_keys=False))
@@ -114,6 +117,8 @@ def write_input(folder, job):
         if smiles:
             fasta += f">ligand|name=B\n{smiles}\n"
         (folder / "input.fasta").write_text(fasta)
+        if given:
+            write_csv(folder / "constraints.csv", given["rows"])
         if rc:
             if smiles:
                 rc["conformer_restraints"] = {"B": True}

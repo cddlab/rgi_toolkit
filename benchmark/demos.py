@@ -10,6 +10,10 @@ ligand conformer dataset, so every target value is taken from a crystal structur
 
 Ligand atoms are named differently by each predictor, so the demonstrations select
 them by their index in the SMILES graph and the names are resolved per model.
+
+The two demonstrations that place a ligand also state their binding site as a site a
+predictor can be given directly; the ``cond`` arms give it to the predictors that read
+one instead of restraining the structure (``conditioning.py``).
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ import yaml
 from rdkit import Chem
 from rdkit.Chem import AllChem
 
+import conditioning
 from common import msa_query, protocol, read_json, slug, write_csv, write_json
 from inputs import write_input
 from metrics import ligand_names
@@ -136,6 +141,16 @@ def pocket_residues(receptor, ligand_xyz):
     return ordinals
 
 
+def near_residues(receptor, ligand_xyz, cutoff):
+    """Per-chain ordinals of the receptor residues with a heavy atom near the ligand."""
+    ordinals = []
+    for ordinal, residue in enumerate(receptor[0][0], start=1):
+        points = np.array([atom.pos.tolist() for atom in residue])
+        if np.linalg.norm(ligand_xyz[:, None] - points[None], axis=-1).min() < cutoff:
+            ordinals.append(ordinal)
+    return ordinals
+
+
 def reference_name(mol, index):
     return f"{mol.GetAtomWithIdx(index).GetSymbol().upper()}{index + 1}"
 
@@ -228,6 +243,36 @@ def resolve(value, names):
     return {key: resolve(item, names) for key, item in value.items()}
 
 
+def binding_site(demo, receptor, ligand_xyz, offset, record):
+    """Binding site that the native conditioning of a predictor is given.
+
+    A pocket is every receptor residue with a heavy atom within the cutoff of the
+    crystal ligand; a contact site reuses the crystal contacts of the named restraint
+    variant, each with the bound that variant's restraints use.
+    """
+    given = demo["conditioning"]
+    if given["kind"] == "pocket":
+        return {
+            "kind": "pocket",
+            "contacts": [
+                {"resid": ordinal + offset, "max_distance": given["max_distance"]}
+                for ordinal in near_residues(receptor, ligand_xyz, given["cutoff"])
+            ],
+        }
+    slack = next(v for v in variants(demo) if v["name"] == given["variant"])["slack"]
+    return {
+        "kind": "contacts",
+        "contacts": [
+            {
+                "atom": contact["atom"],
+                "resid": contact["resid"],
+                "max_distance": round(contact["distance"] + slack, 2),
+            }
+            for contact in record["contacts"]
+        ],
+    }
+
+
 def build(demo, row, reference_path):
     """Restraints of every variant of one demonstration, with crystal targets."""
     smiles = row["smiles"]
@@ -314,6 +359,10 @@ def build(demo, row, reference_path):
                     for index, name in pairs
                 ]
             built[variant["name"]] = {"distance_restraints_config": entries}
+        if demo.get("conditioning"):
+            record["conditioning"] = binding_site(
+                demo, receptor, ligand_xyz, offset, record
+            )
     else:
         raise ValueError(f"Unknown demonstration kind: {kind}")
     return built, record
@@ -414,16 +463,38 @@ def prepare(args):
             if names is None and any(map(needs_ligand_names, built.values())):
                 print(f"skip {demo['name']} for {model}: ligand names need the run")
                 continue
+            site = record[demo["name"]].get("conditioning")
+            if model_id(model) not in conditioning.MODELS:
+                site = None
             for arm in args.arms:
+                given = None
+                if arm in conditioning.ARMS:
+                    if site is None:
+                        print(
+                            f"skip {demo['name']} {arm} for {model}: conditions on no site"
+                        )
+                        continue
+                    given = conditioning.payload(
+                        site,
+                        model_id(model),
+                        names,
+                        row["sequence"],
+                        force=arm == "cond-force",
+                    )
+                    if given is None:
+                        print(
+                            f"skip {demo['name']} {arm} for {model}: no guidance potential"
+                        )
+                        continue
                 targets = (
                     [(None, None)]
-                    if arm == "off"
+                    if arm == "off" or given is not None
                     else [("control", None), *sorted(built.items())]
                 )
                 for index, (variant, fragment) in enumerate(targets):
                     restraints = (
                         None
-                        if arm == "off"
+                        if arm == "off" or given is not None
                         else control(config)
                         if fragment is None
                         else configuration(config, demo, fragment, names)
@@ -448,6 +519,8 @@ def prepare(args):
                         "pose_reference_sha256": pose_hashes,
                         "arm": arm,
                         "target": variant,
+                        "site": site,
+                        "conditioning": given,
                         "seed": args.seed,
                         "samples": args.samples,
                         "guidance": None,
@@ -548,6 +621,10 @@ def measure(job, atoms, xyz):
     if demo["kind"] == "chiral":
         quartet = [group[0] for group in demo["groups"]]
         return {"chiral": chiral_volume(list(positions[quartet]))}
+    if job.get("site"):
+        return conditioning.satisfied(
+            job["site"], model_id(job["model"]), positions, atoms, xyz
+        )
     return {}
 
 
@@ -760,7 +837,14 @@ def main():
 
     prepared = subparsers.add_parser("prepare", parents=[common])
     prepared.add_argument("--models", nargs="+", default=["alphafold3"], choices=MODELS)
-    prepared.add_argument("--arms", nargs="+", default=["off", "rgi"])
+    prepared.add_argument(
+        "--arms",
+        nargs="+",
+        default=["off", "rgi"],
+        choices=["off", "rgi", *conditioning.ARMS],
+        help="rgi restrains the structure; the conditioning arms give the binding "
+        "site to the predictors that read one",
+    )
     prepared.add_argument("--samples", type=int, default=5)
     prepared.add_argument("--seed", type=int, default=0)
     prepared.add_argument("--output", required=True, type=Path)
