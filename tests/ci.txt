@@ -41,7 +41,6 @@ tests/test_e2e.py::test_schedule_selection_and_re_setup_match_scipy[torch-cg-Tru
 tests/test_e2e.py::test_schedule_selection_and_re_setup_match_scipy[jax-cg-True-sigma]
 tests/test_e2e.py::test_group_geometry_matches_independent_scipy_objective[torch-cg-angle]
 tests/test_e2e.py::test_group_geometry_matches_independent_scipy_objective[torch-cg-dihedral]
-tests/test_e2e.py::test_group_geometry_matches_independent_scipy_objective[torch-cg-improper]
 tests/test_e2e.py::test_group_geometry_matches_independent_scipy_objective[jax-cg-angle]
 tests/test_e2e.py::test_rmsd_reference_io_and_minimize_match_scipy[torch-cg-pdb]
 tests/test_e2e.py::test_rmsd_reference_io_and_minimize_match_scipy[torch-cg-cif]

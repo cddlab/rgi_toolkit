@@ -37,7 +37,7 @@ always construct `CombinedRestraints()` directly.
 ## `finalize(coords, step)`
 - Runs only when `verbose`. Logs the per-term energy
   `bond=.. angle=.. chiral=.. cistrans=.. vdw=.. distance=.. rmsd=..
-  group_angle=.. group_dihedral=.. group_improper=.. group_chiral=.. <custom>=.. total=..`,
+  group_angle=.. group_dihedral=.. <custom>=.. total=..`,
   so you can see how
   well each restraint type is satisfied in the final structure. The sum equals
   the total restraint energy (checked against `total_energy`).

@@ -30,6 +30,8 @@ from functools import reduce
 from rgi_toolkit._config_util import removed_feature_error
 from rgi_toolkit.custom.context import CALL_NAMES
 
+_REMOVED_CALLS = frozenset({"plane", "improper", "chiral"})
+
 # arithmetic + boolean-combine (``&``/``|`` compose masks for where(); ``and``/``or`` below
 # map onto the same two operators).
 _BINOPS = {
@@ -109,8 +111,8 @@ def parse_formula(formula: str) -> ast.Expression:
                 f"{sorted(CALL_NAMES)} over named selections are allowed)"
             )
         if isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name) and node.func.id == "plane":
-                raise removed_feature_error("plane()")
+            if isinstance(node.func, ast.Name) and node.func.id in _REMOVED_CALLS:
+                raise removed_feature_error(f"{node.func.id}()")
             if not isinstance(node.func, ast.Name) or node.func.id not in CALL_NAMES:
                 raise ValueError(
                     f"custom energy formula: only calls to {sorted(CALL_NAMES)} are "

@@ -347,7 +347,7 @@ def torsion(points):
     return np.arctan2(axis @ np.cross(first, second), first @ second)
 
 
-@pytest.mark.parametrize("kind", ("angle", "dihedral", "improper"))
+@pytest.mark.parametrize("kind", ("angle", "dihedral"))
 def test_group_geometry_matches_independent_scipy_objective(solver, kind, capsys):
     ids = np.array([1, 3, 5, 7])
     coords = np.full((9, 3), 20.0)

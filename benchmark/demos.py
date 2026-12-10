@@ -5,15 +5,14 @@ ligand conformer dataset, so every target value is taken from a crystal structur
 
     prepare   write one job per demonstration, arm, and model for run.py
     examples  write the ready-to-run examples/<demonstration>/<model>/ inputs
-    analyze   measure the restrained quantity and the ligand pose of a finished run
-    scan      search the dataset for ligand poses one angle restraint could correct
+    analyze   measure the ligand pose and binding-site contacts of a finished run
 
 Ligand atoms are named differently by each predictor, so the demonstrations select
 them by their index in the SMILES graph and the names are resolved per model.
 
-The two demonstrations that place a ligand also state their binding site as a site a
-predictor can be given directly; the ``cond`` arms give it to the predictors that read
-one instead of restraining the structure (``conditioning.py``).
+Both demonstrations also state their binding site as a site a predictor can be given
+directly; the ``cond`` arms give it to the predictors that read one instead of
+restraining the structure (``conditioning.py``).
 """
 
 from __future__ import annotations
@@ -43,8 +42,6 @@ LIGAND_CHAIN = "B"
 # Reference structures written by prepare: the receptor plus the crystal ligand.
 REFERENCE_LIGAND_CHAIN = "L"
 POCKET_CUTOFF = 10.0
-# Embedding seed of the reference conformer whose chiral volume is inverted.
-CHIRAL_SEED = 7
 
 
 def demonstrations(selected=None):
@@ -57,30 +54,13 @@ def demonstrations(selected=None):
 
 
 def variants(demo):
-    """Restraint variants of a demonstration; angle demonstrations have one."""
-    return demo.get("variants") or [{"name": demo["kind"], "term": demo["term"]}]
+    """Restraint variants of a demonstration."""
+    return demo["variants"]
 
 
 def variant_term(demo, name):
     """Inventory field that `built spec` reports for one variant."""
     return next(variant["term"] for variant in variants(demo) if variant["name"] == name)
-
-
-def dihedral(points):
-    """Signed angle in degrees of four points, IUPAC convention."""
-    b0, b1, b2 = points[0] - points[1], points[2] - points[1], points[3] - points[2]
-    b1 = b1 / np.linalg.norm(b1)
-    v, w = b0 - np.dot(b0, b1) * b1, b2 - np.dot(b2, b1) * b1
-    return float(np.degrees(np.arctan2(np.dot(np.cross(b1, v), w), np.dot(v, w))))
-
-
-def chiral_volume(points):
-    c1, c2, c3, c4 = points
-    return float(np.dot(c2 - c1, np.cross(c3 - c1, c4 - c1)))
-
-
-def centroids(xyz, groups):
-    return [xyz[list(group)].mean(0) for group in groups]
 
 
 def ligand_graph(smiles):
@@ -116,16 +96,6 @@ def sequence_offset(receptor, sequence):
     if offset < 0:
         raise ValueError("Receptor sequence is not contained in the input sequence")
     return offset
-
-
-def inverted_volume(smiles, quartet):
-    """Chiral volume of an inverted UFF-optimized conformer of the input molecule."""
-    mol = Chem.AddHs(ligand_graph(smiles))
-    if AllChem.EmbedMolecule(mol, randomSeed=CHIRAL_SEED) != 0:
-        raise ValueError("Reference conformer embedding failed")
-    AllChem.UFFOptimizeMolecule(mol)
-    points = mol.GetConformer().GetPositions()[list(quartet)]
-    return -chiral_volume(list(points))
 
 
 def pocket_residues(receptor, ligand_xyz):
@@ -280,28 +250,7 @@ def build(demo, row, reference_path):
     receptor = receptor_structure(row["receptor"])
     offset = sequence_offset(receptor, row["sequence"])
     kind, record, built = demo["kind"], {}, {}
-    if kind in {"dihedral", "improper"}:
-        target = round(dihedral(centroids(ligand_xyz, demo["groups"])), 1)
-        record["crystal_angle"] = target
-        entry = {
-            f"atom_selection{index + 1}": ligand_selection(group)
-            for index, group in enumerate(demo["groups"])
-        }
-        entry["move"] = demo["move"]
-        entry["harmonic"] = {f"target_{kind}": target}
-        built[kind] = {f"{kind}_restraints_config": [entry]}
-    elif kind == "chiral":
-        quartet = [group[0] for group in demo["groups"]]
-        target = round(inverted_volume(smiles, quartet), 3)
-        record["inverted_chiral_volume"] = target
-        entry = {
-            f"atom_selection{index + 1}": ligand_selection(group)
-            for index, group in enumerate(demo["groups"])
-        }
-        entry["move"] = demo["move"]
-        entry["harmonic"] = {"target_chiral": target}
-        built[kind] = {"chiral_restraints_config": [entry]}
-    elif kind == "distance":
+    if kind == "distance":
         pocket = pocket_residues(receptor, ligand_xyz)
         for variant in variants(demo):
             entries = []
@@ -608,19 +557,11 @@ def write_examples(args):
 
 
 def measure(job, atoms, xyz):
-    """Restrained quantity of one prediction, in the units of its target."""
+    """Contacts of the given binding site that one prediction keeps."""
     from metrics import predicted_ligand
 
-    demo = {d["name"]: d for d in protocol("demos")["demonstrations"]}[
-        job["demonstration"]
-    ]
     mol = predicted_ligand(atoms, xyz, job)
     positions = np.asarray(mol.GetConformer().GetPositions())
-    if demo["kind"] in {"dihedral", "improper"}:
-        return {demo["kind"]: dihedral(centroids(positions, demo["groups"]))}
-    if demo["kind"] == "chiral":
-        quartet = [group[0] for group in demo["groups"]]
-        return {"chiral": chiral_volume(list(positions[quartet]))}
     if job.get("site"):
         return conditioning.satisfied(
             job["site"], model_id(job["model"]), positions, atoms, xyz
@@ -665,168 +606,6 @@ def analyze(args):
     print(f"Analyzed {len(rows)} predictions: {output}")
 
 
-# A bond is scanned when it is acyclic, joins two substituted atoms, and is not an
-# amide or carboxyl bond, whose torsion the ligand chemistry already fixes.
-ROTATABLE = "[!$([NH])&!$([NH2])&!$(C(=O)[OH])&!D1]-&!@[!D1]"
-
-
-def side(mol, anchor, pivot):
-    """Atoms reached from pivot without crossing the anchor-pivot bond."""
-    seen, stack = {pivot}, [pivot]
-    while stack:
-        for neighbor in mol.GetAtomWithIdx(stack.pop()).GetNeighbors():
-            index = neighbor.GetIdx()
-            if index != anchor and index not in seen:
-                seen.add(index)
-                stack.append(index)
-    return sorted(seen)
-
-
-def rotated(xyz, anchor, pivot, atoms, angle):
-    """Coordinates with atoms turned about the anchor-pivot axis by angle degrees."""
-    axis = xyz[pivot] - xyz[anchor]
-    axis = axis / np.linalg.norm(axis)
-    theta = np.radians(angle)
-    cross = np.array(
-        [
-            [0, -axis[2], axis[1]],
-            [axis[2], 0, -axis[0]],
-            [-axis[1], axis[0], 0],
-        ]
-    )
-    matrix = np.eye(3) + np.sin(theta) * cross + (1 - np.cos(theta)) * cross @ cross
-    out = xyz.copy()
-    out[atoms] = (xyz[atoms] - xyz[anchor]) @ matrix.T + xyz[anchor]
-    return out
-
-
-def heavy_neighbor(mol, atom, exclude):
-    neighbors = sorted(
-        mol.GetAtomWithIdx(atom).GetNeighbors(), key=lambda a: -a.GetDegree()
-    )
-    return next((a.GetIdx() for a in neighbors if a.GetIdx() != exclude), None)
-
-
-def wrap(angle):
-    return (angle + 180.0) % 360.0 - 180.0
-
-
-def torsion_candidates(mol, predicted, crystal, limit):
-    """Torsions that differ from the crystal, with the RMSD after turning them back."""
-    pattern = Chem.MolFromSmarts(ROTATABLE)
-    for anchor, pivot in mol.GetSubstructMatches(pattern):
-        first = heavy_neighbor(mol, anchor, pivot)
-        last = heavy_neighbor(mol, pivot, anchor)
-        if first is None or last is None:
-            continue
-        quartet = [first, anchor, pivot, last]
-        target = dihedral([crystal[index] for index in quartet])
-        deviation = wrap(dihedral([predicted[index] for index in quartet]) - target)
-        if abs(deviation) < limit:
-            continue
-        moved, axis = side(mol, anchor, pivot), (anchor, pivot)
-        if len(moved) > mol.GetNumAtoms() / 2:
-            moved, axis = side(mol, pivot, anchor), (pivot, anchor)
-        turned = rotated(
-            predicted,
-            *axis,
-            moved,
-            -deviation if axis == (anchor, pivot) else deviation,
-        )
-        yield {
-            "kind": "dihedral",
-            "atoms": " ".join(str(index) for index in quartet),
-            "target": round(target, 1),
-            "deviation": round(deviation, 1),
-            "moved_atoms": len(moved),
-            "rmsd_after_fix": round(rmsd_to_crystal(mol, crystal, turned), 3),
-        }
-
-
-def ring_candidates(mol, predicted, crystal, limit):
-    """Ring pairs whose relative orientation is on the wrong side of the ring plane."""
-    rings = [list(ring) for ring in mol.GetRingInfo().AtomRings()]
-    for first in rings:
-        for second in rings:
-            if first is second or set(first) & set(second):
-                continue
-            trio = first[:3]
-            target = dihedral(
-                [*(crystal[index] for index in trio), crystal[second].mean(0)]
-            )
-            achieved = dihedral(
-                [*(predicted[index] for index in trio), predicted[second].mean(0)]
-            )
-            if (
-                np.sign(target) == np.sign(achieved)
-                or min(abs(target), abs(achieved)) < limit
-            ):
-                continue
-            yield {
-                "kind": "improper",
-                "atoms": " ".join(str(index) for index in [*trio, *second]),
-                "target": round(target, 1),
-                "deviation": round(wrap(achieved - target), 1),
-                "moved_atoms": len(second),
-            }
-
-
-def rmsd_to_crystal(mol, crystal, predicted):
-    from pose import pose_rmsd
-
-    return pose_rmsd(mol, crystal, predicted, np.eye(3), np.zeros(3))
-
-
-def scan(args):
-    """Search a finished conformer run for poses one angle restraint could correct."""
-    from common import coordinates
-    from metrics import predicted_ligand
-    from pose import ligand_coordinates, protein_ca, protein_fit
-
-    run = Path(args.run)
-    manifest = read_json(run / "manifest.json")
-    rows = []
-    for relative in manifest["jobs"]:
-        folder = (run / relative).parent
-        job = read_json(folder / "job.json")
-        if job["arm"] != args.arm or not job.get("smiles"):
-            continue
-        mol = ligand_graph(job["smiles"])
-        crystal = ligand_coordinates(
-            folder / "../../data" / f"{job['system']}.sdf", mol
-        )
-        for path in sorted(folder.glob("prediction*.cif")):
-            atoms, xyz = coordinates(path)
-            try:
-                ligand = predicted_ligand(atoms, xyz, job)
-                fit = protein_fit(
-                    protein_ca(folder / job["receptor"]),
-                    protein_ca(path, "A"),
-                    crystal,
-                )
-            except Exception as error:  # noqa: BLE001 - a skipped system is reported
-                print(f"skip {job['id']} {path.name}: {error}")
-                continue
-            predicted = (
-                np.asarray(ligand.GetConformer().GetPositions()) @ fit[0] + fit[1]
-            )
-            base = {
-                "system": job["system"],
-                "model": job["model"],
-                "sample": path.stem.rpartition("_")[2],
-                "rmsd": round(rmsd_to_crystal(mol, crystal, predicted), 3),
-            }
-            rows.extend(
-                {**base, **candidate}
-                for candidate in (
-                    *torsion_candidates(mol, predicted, crystal, args.torsion_limit),
-                    *ring_candidates(mol, predicted, crystal, args.ring_limit),
-                )
-            )
-    write_csv(args.output, rows)
-    print(f"Found {len(rows)} candidates: {args.output}")
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -858,14 +637,6 @@ def main():
     analyzed.add_argument("run", type=Path)
     analyzed.add_argument("--output", type=Path)
     analyzed.set_defaults(function=analyze)
-
-    scanned = subparsers.add_parser("scan")
-    scanned.add_argument("run", type=Path, help="finished conformer benchmark run")
-    scanned.add_argument("--arm", default="rgi")
-    scanned.add_argument("--torsion-limit", type=float, default=60.0)
-    scanned.add_argument("--ring-limit", type=float, default=20.0)
-    scanned.add_argument("--output", type=Path, required=True)
-    scanned.set_defaults(function=scan)
 
     args = parser.parse_args()
     args.models = [model_id(model) for model in getattr(args, "models", [])]

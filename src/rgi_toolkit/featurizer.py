@@ -45,9 +45,7 @@ from rgi_toolkit.spec import (
     CisTransArrays,
     DistanceArrays,
     GroupAngleArrays,
-    GroupChiralArrays,
     GroupDihedralArrays,
-    GroupImproperArrays,
     RestraintSpec,
     RmsdArrays,
     VdwArrays,
@@ -316,7 +314,7 @@ def _window_arrays(restraints, default_start_sigma):
 def _build_group_geom_arrays(
     restraints, n_groups, array_type, g2l, default_start_sigma
 ):
-    """Build one padded angle/dihedral/improper array family."""
+    """Build one padded angle/dihedral array family."""
     indices, masks = _pad_groups(restraints, n_groups, g2l)
     codes, target1, target2, move_free = _group_geom_params(restraints)
     start_sigma, stop_sigma, start_step, stop_step = _window_arrays(
@@ -684,18 +682,15 @@ def build_spec(
     angle_restraints: list | None = None,
     dihedral_restraints: list | None = None,
     custom_restraints: list | None = None,
-    improper_restraints: list | None = None,
     atom_records=(),
     reference_uids=None,
-    chiral_restraints: list | None = None,
 ) -> RestraintSpec:
     """Build a RestraintSpec. ``distance_restraints`` are DistanceData with
     ``target_sites1``/``target_sites2`` already resolved to global indices;
     ``rmsd_restraints`` are RmsdData with fit/calc target sites and paired reference
     coordinates resolved;
-    ``angle_restraints``/``dihedral_restraints``/``improper_restraints``/``chiral_restraints`` carry
-    resolved per-group global indices (N=3 for angle, N=4 for
-    dihedral/improper/chiral).
+    ``angle_restraints``/``dihedral_restraints`` carry
+    resolved per-group global indices (N=3 for angle, N=4 for dihedral).
     """
     ligand_confs = ligand_confs or []
     cfg = conformer_config or {}
@@ -730,12 +725,6 @@ def build_spec(
     ]
     dihedral_restraints = [
         dr for dr in (dihedral_restraints or []) if getattr(dr, "run_restr", False)
-    ]
-    improper_restraints = [
-        ir for ir in (improper_restraints or []) if getattr(ir, "run_restr", False)
-    ]
-    chiral_restraints = [
-        cr for cr in (chiral_restraints or []) if getattr(cr, "run_restr", False)
     ]
     custom_restraints = [
         c for c in (custom_restraints or []) if getattr(c, "run_restr", False)
@@ -781,8 +770,6 @@ def build_spec(
         rmsd_restraints,
         angle_restraints,
         dihedral_restraints,
-        improper_restraints,
-        chiral_restraints,
         custom_restraints,
     )
     for restraint in resolved_restraints:
@@ -991,21 +978,6 @@ def build_spec(
         if dihedral_restraints
         else None
     )
-    group_improper = (
-        _build_group_geom_arrays(
-            improper_restraints, 4, GroupImproperArrays, g2l, conf_start_sigma
-        )
-        if improper_restraints
-        else None
-    )
-
-    group_chiral = (
-        _build_group_geom_arrays(
-            chiral_restraints, 4, GroupChiralArrays, g2l, conf_start_sigma
-        )
-        if chiral_restraints
-        else None
-    )
 
     spec = RestraintSpec(
         n_active=len(active_sites),
@@ -1020,8 +992,6 @@ def build_spec(
         group_dihedral=group_dihedral,
         vdw=vdw_arrays,
         vdw_config=vdw_config,
-        group_improper=group_improper,
-        group_chiral=group_chiral,
         active_vdw_config=active_vdw_config,
         vdw_neighbor_skin=float(
             (cfg.get("vdw", {}) or {}).get("neighbor_skin", VDW_NEIGHBOR_SKIN_DEFAULT)
@@ -1051,7 +1021,6 @@ def build_spec(
     logger.info(
         "built spec: n_active=%d bonds=%d angles=%d chirals=%d cistrans=%d "
         "distances=%d rmsd=%d group_angle=%d group_dihedral=%d "
-        "group_improper=%d group_chiral=%d "
         "vdw=%s custom=%d relax_ff=%s use_esd=%s",
         spec.n_active,
         len(spec.bond.idx) if spec.bond is not None else 0,
@@ -1062,8 +1031,6 @@ def build_spec(
         len(rmsd_restraints),
         len(angle_restraints),
         len(dihedral_restraints),
-        len(improper_restraints),
-        len(chiral_restraints),
         vdw_desc,
         len(custom_specs),
         relax_ff,

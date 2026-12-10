@@ -74,8 +74,7 @@ protenix v1+v2 each share one adapter). The end-to-end guide for integrating a n
 Per-tool as-built integration write-ups live in `docs/<tool>.md` (one per tool); the shared
 config + selection-DSL surface is `docs/config.md`. `examples/` holds ready-to-run samples
 organized by restraint type and predictor: distance, angle, RMSD, custom, MDM2-p53 ligand
-dissociation, and five single-ligand demonstrations (`ligand-pose-dihedral`,
-`ligand-pose-improper`, `ligand-chiral-invert`, `ligand-pose-dist`, `ligand-pocket`) for
+dissociation, and two single-ligand demonstrations (`ligand-pose-dist`, `ligand-pocket`) for
 eleven predictors, each with a `run.sh`. Reuse those fixtures instead of authoring new ones.
 The ligand demonstrations are generated from `benchmark/protocols/demos.yaml` by
 `benchmark/demos.py examples`, which resolves each predictor's own ligand atom names;
@@ -94,12 +93,12 @@ Design = **3 layers + autodiff + static shapes + GPU-complete optimization**:
    ops facade; `energy/{numpy,torch,jax}_energy.py` are thin public API adapters. The
    single `energy/_terms.py` `TermDef` registry drives spec packing, dispatch, gating,
    and breakdown for
-   `bond/angle/chiral/cistrans/vdw/distance/rmsd/group_angle/group_dihedral/group_improper/group_chiral`
+   `bond/angle/chiral/cistrans/vdw/distance/rmsd/group_angle/group_dihedral`
    (cistrans = ligand acyclic double-bond E/Z; rmsd = Kabsch-superposed RMSD toward
-   a target, fit/calc separable; `group_angle`/`group_dihedral`/`group_improper` = the
-   angle/dihedral/improper of 3/4 atom GROUPS' centroids — the angular analogue of the
+   a target, fit/calc separable; `group_angle`/`group_dihedral` = the
+   angle/dihedral of 3/4 atom GROUPS' centroids — the angular analogue of the
    centroid-distance restraint, distinct from the per-atom `angle`/`cistrans`
-   conformer terms; `group_chiral` = the signed volume of four group centroids — every path,
+   conformer terms — every path,
    including custom/reference restraints, uses the same stop-gradient Kabsch primitive).
    `prepare_spec(spec)` → backend arrays;
    `total_energy(positions, prepared)` → scalar. Gradients come from autodiff
@@ -295,11 +294,13 @@ norm floor live only in `energy/_kernels.py`, not the group/custom geometry prim
 
 `resolve_restraints_config(config, base_dir=...)` expands root/section `config_path` JSON/YAML references. Paths in external files are file-relative; Chai extracts its opt-in map after expansion. `RestraintsConfig.from_dict()` parses the shared
 `restraints_config` (one source of truth for boltz YAML / protenix JSON / AF3).
-`REMOVED_SECTIONS` (`plane_restraints_config`, `base_pair_restraints_config`) and
+`REMOVED_SECTIONS` (`plane_restraints_config`, `base_pair_restraints_config`,
+`improper_restraints_config`, `chiral_restraints_config`) and
 `REMOVED_CONFORMER_KEYS` (`plane`, `torsion`, `monomer_library`) raise
 `_config_util.removed_feature_error`, which states that the feature is not part of v1.0.0
-and is experimental on the `develop` branch; the custom DSL and `ctx.plane` raise the same
-message for `plane()`.
+and is experimental on the `develop` branch; the custom DSL and `ctx.plane` /
+`ctx.improper` / `ctx.chiral` raise the same message for `plane()`, `improper()` and
+`chiral()`. The conformer `chiral` term is unaffected.
 
 #### `combined.py`
 
@@ -415,23 +416,7 @@ solely because the input used a CCD code: several predictors regenerate CCD `ref
 CCD geometry is not uniformly ideal. Trusted coordinates can opt out explicitly with
 `relax_force_field: {ligand: none}`.
 
-#### Standalone chiral restraints
-
-`chiral_restraints_config` measures `(c2-c1) dot ((c3-c1) cross (c4-c1))` for four
-selection-resolved geometric centroids. Group 1 is the center; targets are Angstrom
-cubed without division by six. The four shared penalty shapes use `target_chiral` /
-`target_chiral1` / `target_chiral2`; `unit` is rejected. All four groups move by default.
-`ChiralRestraintData` uses the shared group parser without angular conversion,
-`build_spec(chiral_restraints=...)` packs `GroupChiralArrays`, and `group_chiral` is a
-per-entry registered term, independent of conformer opt-in or gating.
-
-`_geometry.chiral_points` supplies the same scalar triple product to conformer chiral,
-the standalone kernel, reference closures and custom `chiral(A,B,C,D)` / `ctx.chiral`.
-Keep conformer slack semantics unchanged. Built-in and custom
-groups both use ordinary mean derivatives.
-References use the usual four-group `RefGeomData` route (up to three references,
-at least one prediction group). `tests/test_chiral.py` checks independent determinants,
-single-atom conformer equality, custom finite differences and CPU/GPU optimization.
+#### Custom reference constants
 
 Custom reference arrays are converted to Torch tensors when the closure is built,
 before `torch.func.grad_and_value` and compilation. Converting captured NumPy arrays
@@ -588,16 +573,17 @@ materializing a dense distance matrix.
 
 ### Custom restraints (the extension point — `rgi_toolkit/custom/`)
 
-Beyond the seven built-ins, a user can define an **original** restraint as a backend-agnostic
+Beyond the five built-ins, a user can define an **original** restraint as a backend-agnostic
 energy `energy(ctx) -> scalar`. Two authoring paths, ONE mechanism:
 - **config (expression DSL)**: a `custom_restraints_config` entry with an `energy` formula string
   over a shared vocabulary + named `selections` (e.g. `"(distance(A,B) - distance(C,D))**2"`).
   A selection value may be reference-backed as `refN and <selection>` with an entry-local
-  `refs.refN` definition; the same geometry vocabulary consumes it (`distance`/`angle`/`dihedral`/`improper`/`chiral`/
+  `refs.refN` definition; the same geometry vocabulary consumes it (`distance`/`angle`/`dihedral`/
   `centroid`/`rg`/`norm`/`dot`/`coords`/`kabsch`/`rmsd` + penalties + math incl.
   periodicity-safe `wrap`; full table in `docs/config.md`). External-reference RMSD is `rmsd(A,B)`
-  (prediction A, reference-backed B); rigid superposition is `kabsch(A,B)`. `plane()` is not
-  part of v1.0.0: the DSL parser and `ctx.plane` raise the develop-branch message.
+  (prediction A, reference-backed B); rigid superposition is `kabsch(A,B)`. `plane()`,
+  `improper()` and `chiral()` are not part of v1.0.0: the DSL parser and `ctx.plane` /
+  `ctx.improper` / `ctx.chiral` raise the develop-branch message.
   (There is no `ref(sel,r)` function — reference-backing is the `refN and <selection>` string form.)
   Branching is `where(cond, a, b)` **or** the conditional expression `a if cond else b` (`dsl.py`
   lowers `ast.IfExp` to `ctx.where`, and `and`/`or`/`not` to `&`/`|`/negation) — **elementwise, never
@@ -712,16 +698,15 @@ parity + move pinning + jax-scan + torch minimize + DSL safety). Full config sur
   `B = (t1*w1 + t2*w2)/(w1+w2)` — same as angle/dihedral `weight` (a no-op at full CG convergence
   for a lone restraint). Distance is a per-entry `_TERMS` gate (like rmsd/group), so it is in the
   CG objective and the GPU pre-gate; its finalize energy comes from the same `energy_breakdown`.
-- Group angle/dihedral/improper restraints (`angle_restraints_config` 3 groups / vertex=group2;
-  `dihedral_restraints_config` 4 groups / axis=group2-3; `improper_restraints_config` uses the
-  same signed angle as a distinct out-of-plane term): restrain the angle/dihedral/improper of
+- Group angle/dihedral restraints (`angle_restraints_config` 3 groups / vertex=group2;
+  `dihedral_restraints_config` 4 groups / axis=group2-3): restrain the angle/dihedral of
   the groups' centroids. Reference groups use the same `refN and <selection>` values: angle
-  entries allow up to two distinct refs and dihedral/improper entries up to three, each fitted
+  entries allow up to two distinct refs and dihedral entries up to three, each fitted
   independently. On these ref-geometry closures, omitted/`all`/`both` moves all prediction groups;
   explicit `move` indices pin unlisted prediction groups and cannot select a reference group.
   The config surface MIRRORS the distance restraint — the four types
   `harmonic{target_angle}` / `flat-bottomed{target_angle1,target_angle2}` / `flat-bottomed1`
-  / `flat-bottomed2` (dihedral uses `target_dihedral*`; improper uses `target_improper*`), plus the `move` key. Targets are in
+  / `flat-bottomed2` (dihedral uses `target_dihedral*`), plus the `move` key. Targets are in
   **DEGREES** by default — set `unit: radians` on the entry to give them in radians instead
   (single conversion point in `group_geom_restr_data._parse_geom_type`); stored internally as
   radians either way. The spec carries
@@ -743,7 +728,7 @@ parity + move pinning + jax-scan + torch minimize + DSL safety). Full config sur
   `_terms.PER_ENTRY_KEYS`, which the torch GPU pre-gate (`torch_optim._gated_prepared`) folds
   + keys its compile cache on (so a new per-entry term can't silently go ungated on the
   compiled GPU path — a bug CPU CI can't catch). Solver-run condition in both optimizers ORs
-  in `has_group_angle()/has_group_dihedral()/has_group_improper()`. `move!=both` stop-gradients pinned groups, so
+  in `has_group_angle()/has_group_dihedral()`. `move!=both` stop-gradients pinned groups, so
   its grad parity is torch-vs-jax (not numpy-FD) — the rmsd carve-out (`test_optim`).
   Caveat: a degenerate geometry — coincident centroids, or centroid1-centroid2-centroid3 collinear for the
   dihedral — gives a near-zero / ill-defined gradient (same failure mode as the conformer

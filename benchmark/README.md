@@ -209,11 +209,10 @@ uv run python evaluate.py runs/distance --config evaluation.local.yaml
 
 `demos.py` covers the restraint types the five protocols do not measure. Each
 demonstration in `protocols/demos.yaml` uses one entry of the ligand conformer dataset
-and takes its target from that entry's crystal structure: a dihedral or improper angle
-that corrects a ligand pose (PDB 1LLB, 6YIJ), an inverted stereocenter (8BVD), ligand
-atoms restrained to pocket atoms or to a reference ligand (2Q9M), and a ligand centroid
-moved into its pocket (4MKV). Ligand atoms are selected by their index in the SMILES
-graph, and each model's own atom names are resolved when the inputs are written.
+and takes its target from that entry's crystal structure: ligand atoms restrained to
+pocket atoms or to a reference ligand (PDB 2Q9M), and a ligand centroid moved into its
+pocket (4MKV). Ligand atoms are selected by their index in the SMILES graph, and each
+model's own atom names are resolved when the inputs are written.
 
 ```bash
 uv run python prepare.py conformer --models alphafold3 --output runs/conformer   # dataset cache
@@ -227,11 +226,10 @@ helpers apply unchanged. Every demonstration is prepared in three conditions: th
 unrestrained prediction (`off`), the ligand conformer restraints alone (`rgi-t0`), and the
 conformer restraints together with the demonstrated restraint (`rgi-t1`, and `rgi-t2` for
 the second variant of the ligand-pose demonstration). `demos.py analyze` writes the
-restrained quantity and the ligand RMSD to the crystal pose for every prediction.
+ligand RMSD to the crystal pose for every prediction.
 
-The two demonstrations that place a ligand -- the ligand-pose (2Q9M) and pocket (4MKV)
-examples -- also state the binding site they restrain as a site a predictor can be given
-directly, in `conditioning:` of `protocols/demos.yaml`: the receptor residues lining the
+Both demonstrations -- the ligand-pose (2Q9M) and pocket (4MKV) examples -- also state
+the binding site they restrain as a site a predictor can be given directly, in `conditioning:` of `protocols/demos.yaml`: the receptor residues lining the
 crystal ligand, and, for the ligand-pose example, the crystal contact of each restrained
 ligand atom. Boltz-2 and Chai-1 read such a site natively, so adding their conditioning
 arms compares it with the restraints on one input:
@@ -251,10 +249,7 @@ a site that names ligand atoms is given to Chai-1 as the pocket of their residue
 every arm of these demonstrations, `demos.py analyze` additionally reports how many of the
 contacts the prediction keeps within the bound the predictor was given.
 
-`demos.py scan <conformer run>` lists the ligand poses of a finished conformer run whose
-torsions or ring orientations differ from the crystal ligand, with the ligand RMSD that
-turning each torsion back would give. The 1LLB and 6YIJ demonstrations were selected this
-way. `demos.py examples` writes the inputs under `../examples`; BioEmu2 is skipped where
+`demos.py examples` writes the inputs under `../examples`; BioEmu2 is skipped where
 the selection names individual ligand atoms, because it assigns those names at run time.
 
 ## Predictor environments

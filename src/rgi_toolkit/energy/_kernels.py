@@ -197,42 +197,6 @@ def group_dihedral_energy(
     return ops.sum(weight * delta * delta * mask)
 
 
-group_improper_energy = group_dihedral_energy
-
-
-def group_chiral_energy(
-    ops,
-    positions,
-    grp1_idx,
-    grp2_idx,
-    grp3_idx,
-    grp4_idx,
-    grp1_mask,
-    grp2_mask,
-    grp3_mask,
-    grp4_mask,
-    target1,
-    target2,
-    geom_type,
-    move_free,
-    weight,
-    mask,
-):
-    groups = (
-        (grp1_idx, grp1_mask),
-        (grp2_idx, grp2_mask),
-        (grp3_idx, grp3_mask),
-        (grp4_idx, grp4_mask),
-    )
-    points = [
-        _move_centroid(ops, positions, idx, group_mask, move_free[..., index])
-        for index, (idx, group_mask) in enumerate(groups)
-    ]
-    volume = G.chiral_points(ops, *points)
-    delta = G.restraint_delta(ops, volume, target1, target2, geom_type)
-    return ops.sum(weight * delta * delta * mask)
-
-
 def rmsd_energy(
     ops,
     positions,

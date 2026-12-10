@@ -23,8 +23,6 @@ vdw_energy = partial(K.vdw_energy, _OPS)
 distance_energy = partial(K.distance_energy, _OPS)
 group_angle_energy = partial(K.group_angle_energy, _OPS)
 group_dihedral_energy = partial(K.group_dihedral_energy, _OPS)
-group_improper_energy = group_dihedral_energy
-group_chiral_energy = partial(K.group_chiral_energy, _OPS)
 rmsd_energy = partial(K.rmsd_energy, _OPS)
 
 _group_centroid = partial(K._group_centroid, _OPS)
@@ -54,8 +52,6 @@ _LEAF_FNS = {
     "rmsd_energy": rmsd_energy,
     "group_angle_energy": group_angle_energy,
     "group_dihedral_energy": group_dihedral_energy,
-    "group_improper_energy": group_improper_energy,
-    "group_chiral_energy": group_chiral_energy,
 }
 
 

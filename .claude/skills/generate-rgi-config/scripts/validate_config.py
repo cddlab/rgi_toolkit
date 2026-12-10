@@ -225,7 +225,6 @@ def _validate_one(location: str, cfg: dict, enclosing: dict, *, base_dir=None) -
     print(
         f"  ✓ schema ok — distance={len(rc.distance_data)} "
         f"angle={len(rc.angle_data)} dihedral={len(rc.dihedral_data)} "
-        f"improper={len(rc.improper_data)} chiral={len(rc.chiral_data)} "
         f"rmsd={len(rc.rmsd_data)} custom={len(rc.custom_data)}"
     )
     conf = rc.conformer_config

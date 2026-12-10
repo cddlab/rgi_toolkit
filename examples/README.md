@@ -12,9 +12,6 @@ contains one setting per model.
 | `rmsd/` | QBP | Open/closed reference RMSD targets of 2.65/2.65 Å on 220 common Cα atoms |
 | `custom/dist-diff/` | DgoT, 419 residues | ΔD = D_in − D_out = 0.8 Å |
 | `ligand-dissociation/` | MDM2–p53 | Chain-centroid distance of 30.0 Å |
-| `ligand-pose-dihedral/` | PDB 1LLB | Ligand ring dihedral of −132.5°, the crystal value |
-| `ligand-pose-improper/` | PDB 6YIJ | Ligand ring improper angle of 176.4°, the crystal value |
-| `ligand-chiral-invert/` | PDB 8BVD | Chiral volume of +2.473 Å³, the inverted stereocenter |
 | `ligand-pose-dist/` | PDB 2Q9M | Four ligand atoms against pocket atoms or a reference ligand |
 | `ligand-pocket/` | PDB 4MKV | Ligand centroid within 1.0 Å of the reference ligand centroid |
 
@@ -125,14 +122,13 @@ configuration.
 
 ## Single-ligand demonstrations
 
-The five ligand examples restrain one protein–ligand complex of the ligand conformer
+The two ligand examples restrain one protein–ligand complex of the ligand conformer
 benchmark, with each target taken from the crystal structure of that entry. Every input
 also carries the conformer restraints, so a prediction with the conformer restraints alone
-is the control: copy the input and delete the dihedral, improper, chiral, or distance
-section. Run them like the other examples:
+is the control: copy the input and delete the distance section. Run them like the other
+examples:
 
 ```bash
-bash examples/ligand-pose-dihedral/boltz-2/run.sh
 bash examples/ligand-pose-dist/alphafold3/run.sh 2q9m_template.json
 MSA_A3M=inputs/4mkv.a3m bash examples/ligand-pocket/esmfold2/run.sh
 ```

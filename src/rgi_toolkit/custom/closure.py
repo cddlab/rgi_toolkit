@@ -24,16 +24,12 @@ def _geom_value(ops, geom, blocks):
         return V.angle(ops, blocks[0], blocks[1], blocks[2])
     if geom == "dihedral":
         return V.dihedral(ops, blocks[0], blocks[1], blocks[2], blocks[3])
-    if geom == "improper":
-        return V.improper(ops, blocks[0], blocks[1], blocks[2], blocks[3])
-    if geom == "chiral":
-        return V.chiral(ops, blocks[0], blocks[1], blocks[2], blocks[3])
     raise ValueError(f"ref_geom: unknown geom {geom!r}")
 
 
 def _ref_geom_penalty(ops, geom, type_code, value, target1, target2):
     harmonic = value - target1
-    if geom in ("dihedral", "improper"):
+    if geom == "dihedral":
         harmonic = G.wrap(ops, harmonic)
     deviation = G.restraint_delta(
         ops,

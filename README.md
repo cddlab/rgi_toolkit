@@ -22,13 +22,11 @@ Try RGI in [Google Colab](#google-colab), or use one of the
 
 ## Features
 
-RGI-toolkit provides eight restraint types:
+RGI-toolkit provides six restraint types:
 
 - **Distance**: the centroid distance between two atom groups.
 - **Angle**: the angle formed by three group centroids.
 - **Dihedral**: the dihedral angle defined by four group centroids.
-- **Improper**: the ordered improper angle of four group centroids.
-- **Chiral**: the signed volume of four group centroids.
 - **Reference RMSD**: the superposed RMSD to one or more PDB/mmCIF references.
 - **Ligand conformer**: ligand bond, angle, chiral, cis/trans and VdW terms.
 - **Custom**: differentiable energies written as expressions or Python functions
@@ -36,7 +34,7 @@ RGI-toolkit provides eight restraint types:
 
 Additional features:
 
-- Anchor distance, angle, dihedral, improper and chiral groups to external reference structures.
+- Anchor distance, angle and dihedral groups to external reference structures.
 - Combine restraint types, adjust weights and set activation windows during denoising.
 - Use the same configuration and atom-selection syntax across **PyTorch and JAX** integrations.
 
@@ -76,7 +74,7 @@ The input file contains both the protein sequence and its `restraints_config`.
 The command fetches an MSA from the server and writes results under the selected
 output directory.
 
-The bundled examples cover ten categories across eleven predictor integrations:
+The bundled examples cover seven categories across eleven predictor integrations:
 
 | Example | System | Restraint |
 | --- | --- | --- |
@@ -85,16 +83,13 @@ The bundled examples cover ten categories across eleven predictor integrations:
 | [RMSD](examples/rmsd/) | QBP | RMSD targets of 2.65 Å to both open and closed references |
 | [Custom energy](examples/custom/dist-diff/) | DgoT | Difference between two domain distances of 0.8 Å |
 | [Ligand dissociation](examples/ligand-dissociation/) | MDM2–p53 | Chain-centroid distance of 30 Å |
-| [Ligand torsion](examples/ligand-pose-dihedral/) | PDB 1LLB | Dihedral angle of a ligand ring, from the crystal structure |
-| [Ligand ring orientation](examples/ligand-pose-improper/) | PDB 6YIJ | Improper angle of two ligand rings, from the crystal structure |
-| [Stereocenter inversion](examples/ligand-chiral-invert/) | PDB 8BVD | Inverted chiral volume of one ligand stereocenter |
 | [Ligand pose](examples/ligand-pose-dist/) | PDB 2Q9M | Ligand atoms against pocket atoms, or against a reference ligand |
 | [Ligand pocket](examples/ligand-pocket/) | PDB 4MKV | Ligand centroid against the reference ligand centroid |
 
 Each category includes a `run.sh` for Boltz-2, Protenix v2, AlphaFold3, OpenFold-3,
 Chai-1, ESMFold2, OpenDDE, RoseTTAFold3, BioEmu2, Mol-1 and IntelliFold. RoseTTAFold3 examples
 are included here, such as [the RoseTTAFold3 distance example](examples/distance/rosettafold3/).
-The five ligand examples that select individual ligand atoms omit BioEmu2, which names
+The ligand pose example selects individual ligand atoms and omits BioEmu2, which names
 them only while it runs.
 See the [example guide](examples/README.md) for predictor-specific environments,
 MSA inputs, reference structures and run commands.

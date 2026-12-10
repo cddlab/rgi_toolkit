@@ -381,45 +381,6 @@ class GroupDihedralArrays:
 
 
 @dataclass
-class GroupImproperArrays(GroupDihedralArrays):
-    """Centroid improper restraints between four ordered atom groups.
-
-    The array layout and measured signed torsion are identical to
-    :class:`GroupDihedralArrays`; the separate type preserves restraint identity in
-    configuration, dispatch, gating, and diagnostics.
-    """
-
-
-@dataclass
-class GroupChiralArrays:
-    """Padded four-centroid scalar triple products, centered on group 1.
-
-    Group indices/masks have shape ``(n, max_group)`` and use active-site local
-    indices. Targets are Angstrom cubed; ``move_free`` is ``(n, 4)``. Every other
-    field has shape ``(n,)``. Penalties and windows follow the shared entry types.
-    """
-
-    grp1_idx: np.ndarray
-    grp2_idx: np.ndarray
-    grp3_idx: np.ndarray
-    grp4_idx: np.ndarray
-    grp1_mask: np.ndarray
-    grp2_mask: np.ndarray
-    grp3_mask: np.ndarray
-    grp4_mask: np.ndarray
-    target1: np.ndarray
-    target2: np.ndarray
-    geom_type: np.ndarray
-    move_free: np.ndarray
-    weight: np.ndarray
-    mask: np.ndarray
-    start_sigma: np.ndarray
-    stop_sigma: np.ndarray
-    start_step: np.ndarray
-    stop_step: np.ndarray
-
-
-@dataclass
 class RestraintSpec:
     """Backend-agnostic restraint definition.
 
@@ -445,7 +406,6 @@ class RestraintSpec:
     # per-restraint start_sigma/stop_sigma like distance/rmsd.
     group_angle: GroupAngleArrays | None = None
     group_dihedral: GroupDihedralArrays | None = None
-    group_improper: GroupImproperArrays | None = None
     # Shared conformer start_sigma. Hand-built specs default off; build_spec
     # explicitly supplies the user-facing +inf default.
     conf_start_sigma: float = -1.0
@@ -460,7 +420,6 @@ class RestraintSpec:
     # Optimizers compile them to closures; they cannot be packed as array terms.
     custom: list = field(default_factory=list)
     peptide_states: PeptideStateArrays | None = None
-    group_chiral: GroupChiralArrays | None = None
 
     def has_array_term(self, key: str) -> bool:
         """Return whether one registered array-backed term is active."""
@@ -493,14 +452,6 @@ class RestraintSpec:
     def has_group_dihedral(self) -> bool:
         """Return whether a group-centroid dihedral restraint is active."""
         return self.has_array_term("group_dihedral")
-
-    def has_group_improper(self) -> bool:
-        """Return whether a group-centroid improper restraint is active."""
-        return self.has_array_term("group_improper")
-
-    def has_group_chiral(self) -> bool:
-        """Return whether a group-centroid chiral restraint is active."""
-        return self.has_array_term("group_chiral")
 
     def has_custom(self) -> bool:
         """Return whether any custom restraint closure is configured."""

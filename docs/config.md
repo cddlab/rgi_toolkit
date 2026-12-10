@@ -25,7 +25,6 @@ Custom geometry is defined in `custom/vocabulary.py`.
 - [Atom-selection DSL](#atom-selection-dsl) and [penalty shapes](#penalty-shapes-shared)
 - [Distance](#distance_restraints_config-list), [group angle](#angle_restraints_config-list),
   and [group dihedral](#dihedral_restraints_config-list)
-- [Group improper](#improper_restraints_config-list) and [group chirality](#chiral_restraints_config-list)
 - [Conformer geometry and VdW](#conformer_restraints_config-single-dict)
 - [Ligand force-field selection](#ligand-force-field-selection)
 - [ESD normalization](#esd-normalization-use_esd),
@@ -51,8 +50,6 @@ restraints_config:
   distance_restraints_config: [ ... ]   # list
   angle_restraints_config:    [ ... ]   # list  (group-centroid angle)
   dihedral_restraints_config: [ ... ]   # list  (group-centroid dihedral)
-  improper_restraints_config: [ ... ]   # list  (ordered group-centroid improper)
-  chiral_restraints_config:   [ ... ]   # list  (signed group-centroid volume)
   conformer_restraints_config: { ... }  # single dict (ligand geometry)
   rmsd_restraints_config:     [ ... ]   # list
   custom_restraints_config:   [ ... ]   # list  (formula or Python function)
@@ -61,9 +58,8 @@ restraints_config:
 A restraint type is active only if its block is present (and, for conformer terms, the term's
 `weight > 0`).
 
-The documented restraint types are distance, angle, dihedral, improper, chiral,
-reference RMSD, ligand conformer, and custom energies. Standalone chiral entries
-do not require conformer opt-in. `custom_restraints_config` defines a differentiable
+The documented restraint types are distance, angle, dihedral, reference RMSD, ligand
+conformer, and custom energies. `custom_restraints_config` defines a differentiable
 loss as a mathematical formula or a Python function.
 
 ## Top-level keys
@@ -216,7 +212,6 @@ themselves are shared across the batch.
 | `distance_restraints_config` | `R` entries, padded group width `G` | `O(RG)` | `O(RG)` | Two centroids per entry; the factor 2 is constant. |
 | `angle_restraints_config` | `R` entries, padded group width `G` | `O(RG)` | `O(RG)` | Three group centroids plus one constant-size angle. |
 | `dihedral_restraints_config` | `R` entries, padded group width `G` | `O(RG)` | `O(RG)` | Four group centroids plus one constant-size torsion. |
-| `improper_restraints_config`, `chiral_restraints_config` | `R` entries, padded group width `G` | `O(RG)` | `O(RG)` | Four centroids followed by an ordered torsion or scalar triple product. |
 | conformer `bond` | `B` bond tuples | `O(B)` | `O(B)` | Each tuple gathers two atoms. |
 | conformer `angle` | `A` angle tuples | `O(A)` | `O(A)` | Each tuple gathers three atoms. |
 | conformer `chiral` | `C` chiral tuples | `O(C)` | `O(C)` | Each tuple gathers four atoms and evaluates one scalar triple product. |
@@ -493,85 +488,6 @@ dihedral_restraints_config:
     move: [1, 4]  # groups 1 and 4 move; group 3 is pinned
     harmonic: {target_dihedral: 180.0}
 ```
-
-## `improper_restraints_config` (list)
-
-An improper restraint uses four ordered group centroids and the same signed-angle
-calculation as `dihedral_restraints_config`. It has its own configuration and
-`group_improper` energy term. It does not infer a central atom, reorder the groups,
-or fit a plane; use the quartet order appropriate to the intended geometry.
-
-| key | type | default | meaning |
-| --- | --- | --- | --- |
-| `atom_selection1..4` | str | required | Four ordered groups; the angle is about the group 2–3 axis |
-| `unit` | `"degrees"` / `"radians"` | `"degrees"` | Units for the target and bounds |
-| one penalty block | dict | required | `harmonic: {target_improper: ...}` or `flat-bottomed{,1,2}` with `target_improper1` / `target_improper2` |
-| `move` | `"all"` / int / list / comma-separated str | `[1, 4]` | Free groups; groups 2 and 3 are pinned by default |
-| `weight` | float | `1.0` | Multiplier on the squared residual |
-| `start_sigma` / `stop_sigma` | float | `+inf` / `-1` | Per-entry activation window; a step window may be used instead |
-
-Harmonic deviations wrap to `[-pi, pi]`. Flat-bottomed intervals are ordered
-intervals and cannot cross the `-180°` / `+180°` boundary. For example, the
-following ordered peptide quartet is driven toward an improper angle of 180°:
-
-```yaml
-improper_restraints_config:
-  - atom_selection1: "chain A and resid 25 and name CA"
-    atom_selection2: "chain A and resid 25 and name C"
-    atom_selection3: "chain A and resid 25 and name O"
-    atom_selection4: "chain A and resid 26 and name N"
-    harmonic: {target_improper: 180.0}
-    move: all
-```
-
-Choose the quartet order and target together; permuting the quartet can change the
-angle. Coincident or collinear groups can make its gradient ineffective, as for
-the ordinary dihedral. Reference groups use the
-[same syntax as dihedrals](#reference-groups-2), with up to three distinct
-references. References remain fixed; omitted `move` on a reference-containing
-entry frees all prediction groups.
-
-## `chiral_restraints_config` (list)
-
-This standalone restraint measures the signed scalar triple product of four
-group centroids, with group 1 as the center:
-
-```math
-V = (c_2-c_1)\cdot\big((c_3-c_1)\times(c_4-c_1)\big).
-```
-
-Targets are in **Å³**, without division by six. The sign follows the ordered
-groups, not an automatic R/S assignment. Swapping two of groups 2–4 reverses it.
-This entry is independent of the automatically generated conformer `chiral` term
-and requires no ligand conformer opt-in.
-
-| key | type | default | meaning |
-| --- | --- | --- | --- |
-| `atom_selection1..4` | str | required | Center followed by the three ordered neighbor groups |
-| one penalty block | dict | required | `harmonic: {target_chiral: ...}` or `flat-bottomed{,1,2}` with `target_chiral1` / `target_chiral2`, all in Å³ |
-| `move` | `"all"` / int / list / comma-separated str | all four groups | Groups that receive the term's gradient |
-| `weight` | float | `1.0` | Multiplier on the squared volume residual |
-| `start_sigma` / `stop_sigma` | float | `+inf` / `-1` | Per-entry activation window; a step window may be used instead |
-
-There is no angular conversion; supplying `unit` raises an error. The target
-below illustrates a signed volume of 2.5 Å³. Choose its sign and magnitude from
-the intended geometry in the same atom order, and replace the example names with
-atoms present in the input.
-
-```yaml
-chiral_restraints_config:
-  - atom_selection1: "chain B and name C1"
-    atom_selection2: "chain B and name C2"
-    atom_selection3: "chain B and name N1"
-    atom_selection4: "chain B and name O1"
-    harmonic: {target_chiral: 2.5}
-```
-
-For an allowed interval, use `flat-bottomed: {target_chiral1: 2.0,
-target_chiral2: 3.0}`. Bounds must be ordered. A group may instead select fixed
-reference atoms with `refN and ...`, using the shared `refs` definitions. Up to
-three references are allowed, at least one group must come from the prediction,
-and `move` may name only prediction groups.
 
 ## `conformer_restraints_config` (single dict)
 
@@ -968,7 +884,7 @@ energy), and **math** (elementwise / reduction helpers) — plus operators.
 
 #### Geometry
 
-Distance, angle, dihedral, improper, and chiral functions operate on selection
+Distance, angle, and dihedral functions operate on selection
 **centroids**. Other functions can use whole coordinate blocks. Angular results are in **radians** (note: the
 built-in `angle` / `dihedral` configs take *degrees*, but a custom formula is in radians).
 $\lVert\cdot\rVert$ is the Euclidean norm:
@@ -979,8 +895,6 @@ $\lVert\cdot\rVert$ is the Euclidean norm:
 | `distance(A,B)` | scalar | $\lVert c_A - c_B \rVert$ | a separation between two groups; a **difference of two distances** encodes symmetry / equidistance |
 | `angle(A,B,C)` | scalar (rad) | $`\arccos\big( (c_A - c_B)\cdot(c_C - c_B) / (\lVert c_A - c_B \rVert\,\lVert c_C - c_B \rVert) \big)`$, vertex $B$ | the bend of three groups about the vertex $B$ |
 | `dihedral(A,B,C,D)` | scalar (rad) | torsion about the B–C centroid axis, range $\pm\pi$ | the twist / handedness across four groups — a **periodic** quantity: wrap its deviation, see below |
-| `improper(A,B,C,D)` | scalar (rad) | same ordered signed-angle calculation as `dihedral(A,B,C,D)` | an improper-angle formula with an explicit quartet order; wrap deviations |
-| `chiral(A,B,C,D)` | scalar (Å³) | $(c_B-c_A)\cdot((c_C-c_A)\times(c_D-c_A))$ | constrain signed volume around A; no division by six or automatic R/S assignment |
 | `rg(A)` | scalar (Å) | $\sqrt{\frac{1}{N}\sum_i\lVert x_i-c_A\rVert^2}$ | radius of gyration of A's selected atoms, with equal atom weights rather than mass weights |
 | `norm(v)` | scalar | $\lVert v \rVert$ | the length of a vector you built, e.g. `centroid(A) - centroid(B)` |
 | `dot(u,v)` | scalar | $u \cdot v$ | projections and cosine-like terms |
@@ -1017,8 +931,8 @@ stop-gradient values: they act as fixed landmarks and do not pull the fit anchor
 selections are omitted, the reference is used in its own coordinate frame.
 
 Reference-backed selections work with the normal geometry vocabulary: `distance(A,B)`,
-`angle(A,B,C)`, `dihedral(A,B,C,D)`, `improper(A,B,C,D)`, `chiral(A,B,C,D)`,
-`centroid(A)`, `rg(A)`, `coords(A)`, and `kabsch(A,B)`. At least one
+`angle(A,B,C)`, `dihedral(A,B,C,D)`, `centroid(A)`, `rg(A)`, `coords(A)`, and
+`kabsch(A,B)`. At least one
 selection in the custom entry must come from the prediction; an all-reference expression is a
 constant and raises.
 
@@ -1034,14 +948,14 @@ numpy finite-difference through the SVD, matching the built-in RMSD restraint.
 
 #### Degenerate geometry
 
-`angle`, `dihedral`, and `improper` are ill-defined when the centroids collapse —
+`angle` and `dihedral` are ill-defined when the centroids collapse —
 coincident centroids, a collinear A–B–C for `angle`, or a `dihedral` whose central axis runs parallel
 to an arm. The value stays finite but its gradient is near-zero, so the term cannot push the
 structure; choose groups whose centroids are distinct and non-collinear. (`distance` has no such caveat.)
 
 #### Dihedral periodicity
 
-Wrap every `dihedral` or `improper` deviation. These angles are periodic ($\phi$ and $\phi + 2\pi$
+Wrap every `dihedral` deviation. These angles are periodic ($\phi$ and $\phi + 2\pi$
 are the same geometry), so a penalty on its **deviation** must fold that deviation into
 $[-\pi, \pi]$ first. Write `wrap(dihedral(A,B,C,D) - t)**2` (harmonic), **not** the naïve
 `harmonic(dihedral(A,B,C,D), t)`: the naïve form counts $\phi = +179^\circ$ against $t = -179^\circ$
@@ -1053,9 +967,6 @@ because the deviation is wrapped, this window **can straddle $\pm 180^\circ$** (
 flat-bottomed dihedral cannot). Note `t` / `centre` are in **radians** (a custom formula does no degree
 conversion, unlike the built-in `dihedral_restraints_config`). (`angle` is bounded to $[0, \pi]$ by
 `arccos`, so it needs no wrap.)
-
-The same rule gives `wrap(improper(A,B,C,D) - t)**2`. `chiral` is a signed
-volume and is not periodic; apply its target or bounds directly in Å³.
 
 #### Penalties
 
@@ -1141,9 +1052,7 @@ custom_restraints_config:
       ref2: {ref_pdb: "state2.pdb", pairing: align}
 ```
 
-The additional geometry functions can be used as follows. The chiral target
-uses the same illustrative atom order and volume as the standalone chiral
-example.
+The radius of gyration can be used as follows.
 
 ```yaml
 custom_restraints_config:
@@ -1151,43 +1060,31 @@ custom_restraints_config:
     energy: "harmonic(rg(A), 12.0)"
     selections:
       A: "chain A and name CA"
-  - name: peptide_improper
-    energy: "wrap(improper(A, B, C, D) - 3.141592653589793)**2"
-    selections:
-      A: "chain A and resid 40 and name CA"
-      B: "chain A and resid 40 and name C"
-      C: "chain A and resid 40 and name O"
-      D: "chain A and resid 41 and name N"
-  - name: signed_volume
-    energy: "harmonic(chiral(A, B, C, D), 2.5)"
-    selections:
-      A: "chain B and name C1"
-      B: "chain B and name C2"
-      C: "chain B and name N1"
-      D: "chain B and name O1"
 ```
 
 The functions return measured geometry, not an energy on their own. Use an
 appropriate penalty, weight, and activation window. For example, `rg(A)` alone
-minimizes size, whereas `harmonic(rg(A), 12.0)` targets a radius of 12 Å. Likewise,
-`chiral(A,B,C,D)` alone is not a restraint toward a chosen handedness; its sign
-and magnitude need an explicit target or bound.
+minimizes size, whereas `harmonic(rg(A), 12.0)` targets a radius of 12 Å.
 
 ## Features not included in v1.0.0
 
 The following experimental features are available on the `develop` branch but
 are not part of RGI-Toolkit v1.0.0. Configuration parsing rejects their keys.
-`ctx.plane(...)` in a Python custom function is rejected during `setup`, as is a
-polymer-chain opt-in when a conformer term is enabled.
+`ctx.plane(...)`, `ctx.improper(...)`, and `ctx.chiral(...)` in a Python custom
+function are rejected during `setup`, as is a polymer-chain opt-in when a conformer
+term is enabled.
 
 | feature | rejected key or syntax |
 | --- | --- |
 | Standalone best-fit-plane restraints, including reference-anchored planes | `plane_restraints_config` |
 | Nucleic-acid Watson–Crick base-pair macro | `base_pair_restraints_config` |
+| Group-centroid improper restraints, including reference-anchored entries | `improper_restraints_config` |
+| Group-centroid chirality (signed-volume) restraints, including reference-anchored entries | `chiral_restraints_config` |
 | Conformer best-fit-plane term | `conformer_restraints_config.plane` |
 | Conformer torsion term (ligand sp²–sp² single bonds; polymer chi and omega) | `conformer_restraints_config.torsion` |
 | CCP4 monomer-library targets for polymers | `conformer_restraints_config.monomer_library` |
 | Best-fit-plane function in custom restraints | `plane()` in an `energy` formula, or `ctx.plane(...)` |
+| Improper-angle and signed-volume functions in custom restraints | `improper()` or `chiral()` in an `energy` formula, or `ctx.improper(...)` / `ctx.chiral(...)` |
 | Protein, DNA, and RNA conformer restraints, including residue-link geometry and side-chain or backbone torsions | `conformer_restraints: true` on a protein, DNA, or RNA chain |
 
 Each error names the rejected key, for example:

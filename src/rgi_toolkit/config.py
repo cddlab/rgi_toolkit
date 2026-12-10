@@ -22,12 +22,7 @@ from rgi_toolkit._config_util import (
 from rgi_toolkit._mol_build import parse_relax_force_field
 from rgi_toolkit.custom.data import CustomData
 from rgi_toolkit.distance_restr_data import DistanceData
-from rgi_toolkit.group_geom_restr_data import (
-    AngleRestraintData,
-    ChiralRestraintData,
-    DihedralRestraintData,
-    ImproperRestraintData,
-)
+from rgi_toolkit.group_geom_restr_data import AngleRestraintData, DihedralRestraintData
 from rgi_toolkit.optim._cg_config import GTOL
 from rgi_toolkit.optim._options import resolve_gtol, resolve_line_search
 from rgi_toolkit.ref_geom_restr_data import RefGeomData, is_ref_anchored
@@ -54,18 +49,6 @@ _ENTRY_ROUTES = (
         DihedralRestraintData,
         "dihedral",
     ),
-    _EntryRoute(
-        "improper_restraints_config",
-        "improper_data",
-        ImproperRestraintData,
-        "improper",
-    ),
-    _EntryRoute(
-        "chiral_restraints_config",
-        "chiral_data",
-        ChiralRestraintData,
-        "chiral",
-    ),
 )
 
 # Shared with config validation tools so every entry type is discovered.
@@ -75,7 +58,12 @@ RESTRAINT_SECTIONS = tuple(route.section for route in _ENTRY_ROUTES) + (
 )
 
 # Experimental sections kept on the develop branch.
-REMOVED_SECTIONS = ("plane_restraints_config", "base_pair_restraints_config")
+REMOVED_SECTIONS = (
+    "plane_restraints_config",
+    "base_pair_restraints_config",
+    "improper_restraints_config",
+    "chiral_restraints_config",
+)
 # Experimental conformer options kept on the develop branch.
 REMOVED_CONFORMER_KEYS = ("plane", "torsion", "monomer_library")
 
@@ -112,13 +100,9 @@ class RestraintsConfig:
     dihedral_data: list = field(
         default_factory=list
     )  # group-centroid dihedral restraints
-    improper_data: list = field(
-        default_factory=list
-    )  # group-centroid improper restraints
     custom_data: list = field(
         default_factory=list
     )  # custom restraints (rgi_toolkit.custom)
-    chiral_data: list = field(default_factory=list)
     compile_cpu: bool = True
 
     def iter_resolvable_data(self):

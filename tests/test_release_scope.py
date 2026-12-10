@@ -28,6 +28,8 @@ def _message(key):
     "config, key",
     [
         ({"plane_restraints_config": []}, "plane_restraints_config"),
+        ({"improper_restraints_config": []}, "improper_restraints_config"),
+        ({"chiral_restraints_config": []}, "chiral_restraints_config"),
         (
             {"base_pair_restraints_config": [{"residue1": "resid 1"}]},
             "base_pair_restraints_config",
@@ -52,6 +54,20 @@ def _message(key):
             },
             "plane()",
         ),
+        *[
+            (
+                {
+                    "custom_restraints_config": [
+                        {
+                            "energy": f"{name}(A, B, C, D)",
+                            "selections": {c: f"chain {c}" for c in "ABCD"},
+                        }
+                    ]
+                },
+                f"{name}()",
+            )
+            for name in ("improper", "chiral")
+        ],
     ],
 )
 def test_removed_keys_raise_the_release_message(config, key):
@@ -60,16 +76,22 @@ def test_removed_keys_raise_the_release_message(config, key):
     assert str(error.value) == _message(key)
 
 
-def test_custom_code_plane_raises_the_release_message():
+@pytest.mark.parametrize(
+    "name, groups", [("plane", "A"), ("improper", "ABCD"), ("chiral", "ABCD")]
+)
+def test_custom_code_geometry_raises_the_release_message(name, groups):
     def energy(ctx):
-        return ctx.plane("A")
+        return getattr(ctx, name)(*groups)
 
     restraints = CombinedRestraints()
-    restraints.add_custom(name="flat", fn=energy, selections={"A": "chain A"})
-    adapter = SimpleNamespace(iter_atoms=lambda: iter([AtomRecord("A", 1, 0)]))
+    restraints.add_custom(
+        name="removed", fn=energy, selections={g: f"chain {g}" for g in groups}
+    )
+    atoms = [AtomRecord(g, 1, i) for i, g in enumerate(groups)]
+    adapter = SimpleNamespace(iter_atoms=lambda: iter(atoms))
     with pytest.raises(ValueError) as error:
         restraints.setup(adapter, config={})
-    assert str(error.value) == _message("plane()")
+    assert str(error.value) == _message(f"{name}()")
 
 
 def test_polymer_conformer_opt_in_raises_the_release_message():

@@ -22,35 +22,6 @@ restraints:
       mode: intermolecular
       scale: 0.775
 demonstrations:
-- name: ligand-pose-dihedral
-  system: 1llb__2__1.B__1.C
-  kind: dihedral
-  term: group_dihedral
-  summary: Rotate the aminothiazole ring of the ligand onto its crystal torsion.
-  groups: [[20, 21, 22, 23, 25], [3], [4], [6]]
-  move: [1]
-  target: crystal
-- name: ligand-pose-improper
-  system: 6yij__3__1.C__1.J
-  kind: improper
-  term: group_improper
-  summary: Move the methoxyphenyl ring into the plane of the benzodiazepinone ring.
-  groups: [[14], [15], [16], [2, 3, 4, 5, 6, 7]]
-  move: [4]
-  target: crystal
-- name: ligand-chiral-invert
-  system: 8bvd__4__1.D__1.H
-  kind: chiral
-  term: group_chiral
-  summary: Invert one stereocenter of the C-glycoside ligand.
-  groups: [[22], [23], [20], [2]]
-  move: all
-  # Signed volume of an inverted UFF-optimized conformer of the input molecule.
-  target: inverted
-  # The conformer chirality term would otherwise oppose the inversion.
-  conformer:
-    chiral:
-      weight: 0
 - name: ligand-pose-dist
   system: 2q9m__1__1.A__1.B
   kind: distance

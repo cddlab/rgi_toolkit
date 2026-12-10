@@ -32,6 +32,12 @@ def test_every_section_and_nested_paths(tmp_path, monkeypatch, extension):
                 "harmonic": {"target_angle": 90},
             }
         ],
+        "dihedral": [
+            {
+                **{f"atom_selection{i + 1}": f"index {i}" for i in range(4)},
+                "harmonic": {"target_dihedral": 180},
+            }
+        ],
         "rmsd": [{"ref_pdb": "ref.pdb", "harmonic": {"target_rmsd": 0}}],
         "custom": [
             {
@@ -40,13 +46,6 @@ def test_every_section_and_nested_paths(tmp_path, monkeypatch, extension):
             }
         ],
     }
-    for kind in ("dihedral", "improper", "chiral"):
-        entries[kind] = [
-            {
-                **{f"atom_selection{i + 1}": f"index {i}" for i in range(4)},
-                "harmonic": {f"target_{kind}": 180},
-            }
-        ]
     folder = tmp_path / "configs"
     folder.mkdir()
     raw = {}
@@ -65,7 +64,7 @@ def test_every_section_and_nested_paths(tmp_path, monkeypatch, extension):
     assert resolved["rmsd_restraints_config"][0]["ref_pdb"] == str(folder / "ref.pdb")
     parsed = RestraintsConfig.from_dict(reference, base_dir=tmp_path)
     assert parsed.conformer_config == {}
-    assert len(list(parsed.iter_resolvable_data())) == 6
+    assert len(list(parsed.iter_resolvable_data())) == 4
     assert len(parsed.custom_data) == 1
 
 

@@ -49,7 +49,7 @@ engine performs the configured relaxation and stereo checks.
 ## Configuration
 
 The shared [configuration reference](config.md) defines distance, angle, dihedral,
-improper, chiral, reference RMSD, ligand conformer and custom restraints. Each input keeps
+reference RMSD, ligand conformer and custom restraints. Each input keeps
 its own `restraints_config`. Omitting it preserves native sampling.
 
 Conformer restraints additionally require `"conformer_restraints": true` on each

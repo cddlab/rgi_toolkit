@@ -1,4 +1,4 @@
-"""Built-in distance, angle, dihedral, improper, and chiral restraints with references.
+"""Built-in distance, angle, and dihedral restraints with references.
 
 Each group keeps the normal ``atom_selectionN`` key. A prediction group contains
 the ordinary atom-selection DSL; a reference group starts with
@@ -38,11 +38,9 @@ from rgi_toolkit.spec import DIST_TYPE_CODES
 logger = logging.getLogger(__name__)
 
 _GEOM_SPEC = {
-    "chiral": (4, "target_chiral"),
     "distance": (2, "target_distance"),
     "angle": (3, "target_angle"),
     "dihedral": (4, "target_dihedral"),
-    "improper": (4, "target_improper"),
 }
 
 
@@ -106,7 +104,7 @@ class RefGeomData:
         }
         if self.geom == "distance":
             keys.add("calc_method")
-        elif self.geom in ("angle", "dihedral", "improper"):
+        else:
             keys.add("unit")
         for i in range(1, self.n_groups + 1):
             keys.add(f"atom_selection{i}")
@@ -114,8 +112,6 @@ class RefGeomData:
 
     def set_config(self, config: dict) -> None:
         label = f"{self.geom}_restraints_config entry"
-        if self.geom == "chiral" and "unit" in config:
-            raise ValueError(f"{label}: targets are in Angstrom cubed; omit 'unit'")
         warn_unknown_keys(config, self._known_keys(), label, logger)
         if (
             self.geom == "distance"
@@ -181,7 +177,7 @@ class RefGeomData:
         )
 
         apply_window_params(self, config, label)
-        if self.geom in ("distance", "chiral"):
+        if self.geom == "distance":
             conv = float
         else:
             unit = str(config.get("unit", "degrees")).strip().lower()

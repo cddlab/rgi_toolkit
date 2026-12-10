@@ -125,18 +125,17 @@ def test_explicit_infinite_windows_and_integral_move_remain_valid():
 
 
 @pytest.mark.parametrize("selection,expected", [("index 3", 0), ("index", 1)])
-@pytest.mark.parametrize("kind", ["improper", "chiral"])
 def test_validator_discovers_and_checks_four_group_geometry(
-    validator, selection, expected, kind
+    validator, selection, expected
 ):
     cfg = {
-        f"{kind}_restraints_config": [
+        "dihedral_restraints_config": [
             {
                 "atom_selection1": "index 0",
                 "atom_selection2": "index 1",
                 "atom_selection3": "index 2",
                 "atom_selection4": selection,
-                "harmonic": {f"target_{kind}": 0},
+                "harmonic": {"target_dihedral": 0},
             }
         ]
     }

@@ -226,22 +226,6 @@ TERM_DEFS = (
         _FOUR_GROUP_ARGS,
         "entry",
     ),
-    TermDef(
-        "group_improper",
-        "group_improper",
-        _FOUR_GROUP_FIELDS,
-        "group_improper_energy",
-        _FOUR_GROUP_ARGS,
-        "entry",
-    ),
-    TermDef(
-        "group_chiral",
-        "group_chiral",
-        _FOUR_GROUP_FIELDS,
-        "group_chiral_energy",
-        _FOUR_GROUP_ARGS,
-        "entry",
-    ),
 )
 
 TERM_BY_KEY = {term.key: term for term in TERM_DEFS}
@@ -328,8 +312,6 @@ BREAKDOWN_KEYS = (
     "rmsd",
     "group_angle",
     "group_dihedral",
-    "group_improper",
-    "group_chiral",
 )
 CONF_KEYS = frozenset(term.key for term in TERM_DEFS if term.gate == "conf")
 PER_ENTRY_KEYS = frozenset(term.key for term in TERM_DEFS if term.gate != "conf")

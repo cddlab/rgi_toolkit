@@ -140,9 +140,9 @@ def test_yaml_supports_other_toolkit_sections_and_import_keeps_them():
     editor = RestraintEditor()
     editor.mode.value = "YAML/JSON"
     editor.config_text.value = (
-        "improper_restraints_config: [{atom_selection1: chain A, "
+        "dihedral_restraints_config: [{atom_selection1: chain A, "
         "atom_selection2: chain B, atom_selection3: chain C, "
-        "atom_selection4: chain D, harmonic: {target_improper: 0}}]"
+        "atom_selection4: chain D, harmonic: {target_dihedral: 0}}]"
     )
     before = editor.get_config()
     editor.import_button.click()

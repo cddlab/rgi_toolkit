@@ -16,14 +16,12 @@ description: >-
 Diffusion structure predictors denoise atom coordinates over many steps. RGI
 injects a short gradient-based minimization at each step — right after the model
 produces `positions_denoised`, before the Euler update — that nudges atoms to
-satisfy user restraints. Seven built-in types:
+satisfy user restraints. Five built-in types:
 
 - **distance**: the centroid distance between two atom groups, pulled toward a
   target (harmonic / flat-bottomed / lower- / upper-bound).
 - **angle** / **dihedral**: the angle (3 groups) / dihedral (4 groups) of the
   groups' centroids toward a target in degrees — the angular analogue of distance.
-- **improper** / **chiral**: the ordered improper angle / signed volume of four
-  group centroids.
 - **conformer**: a ligand's bond lengths, bond angles, chiral volumes, cis/trans
   dihedrals, and non-bonded clashes (**VdW**) pulled toward an ideal RDKit geometry (keeps the ligand chemically sensible
   while the pocket forms). Conformer restraints apply to ligands only.
@@ -147,7 +145,7 @@ inside the scan. See `references/lifecycle-and-hooks.md`.
 
 The tool's input (YAML/JSON) already carries a `restraints_config` dict; route
 it unchanged into `setup(config=...)`. Its schema (distance / angle / dihedral /
-improper / chiral / conformer / RMSD / custom restraints + start_sigma/stop_sigma +
+conformer / RMSD / custom restraints + start_sigma/stop_sigma +
 gpu/method/max_iter) is parsed by
 `rgi_toolkit.config.RestraintsConfig.from_dict`, shared across all tools. **Do not
 define restraint types, parse the config, resolve atoms, or add a new CLI flag
@@ -217,7 +215,7 @@ the setup spec counts (13); undeclared deps / CPU torch builds (14).
 - **GPU (real device, usually via the tool's batch/sbatch harness)**:
   - **first, read the `setup` spec counts** (`built spec: n_active=.. bonds=.. angles=..
     chirals=.. cistrans=.. distances=.. rmsd=.. group_angle=..
-    group_dihedral=.. group_improper=.. group_chiral=.. vdw=.. custom=..`) and confirm
+    group_dihedral=.. vdw=.. custom=..`) and confirm
     the count is non-zero for every restraint type you requested — a type that built 0
     restraints reports a perfect `finalize` energy of `0.00000`, so near-zero energy
     alone does NOT prove a restraint is working (pitfall 13).
