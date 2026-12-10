@@ -5,7 +5,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WS="$(cd "$HERE/../../../.." && pwd)"
 cd "$HERE"
-INPUT="${1:-4mkv_centroid.yaml}"
+INPUT="${1:-4mkv_pocket.yaml}"
 test -f "$INPUT"
 INPUT="$(cd "$(dirname "$INPUT")" && pwd)/$(basename "$INPUT")"
 STEM="$(basename "$INPUT")"

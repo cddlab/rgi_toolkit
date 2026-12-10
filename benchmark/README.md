@@ -209,9 +209,9 @@ uv run python evaluate.py runs/distance --config evaluation.local.yaml
 
 `demos.py` covers the restraint types the five protocols do not measure. Each
 demonstration in `protocols/demos.yaml` uses one entry of the ligand conformer dataset
-and takes its target from that entry's crystal structure: ligand atoms restrained to
-pocket atoms or to a reference ligand (PDB 2Q9M), and a ligand centroid moved into its
-pocket (4MKV). Ligand atoms are selected by their index in the SMILES graph, and each
+and takes its target from that entry's crystal structure: ligand atoms restrained to the
+protein atoms nearest to them (PDB 2Q9M), and a ligand centroid moved into its pocket by a
+restraint to the centroid of the pocket Cα atoms (4MKV). Ligand atoms are selected by their index in the SMILES graph, and each
 model's own atom names are resolved when the inputs are written.
 
 ```bash
@@ -224,8 +224,7 @@ uv run python demos.py analyze runs/demos
 The jobs run with the shared `run.py`, so `--array`, `--scratch`, and the Slurm
 helpers apply unchanged. Every demonstration is prepared in three conditions: the
 unrestrained prediction (`off`), the ligand conformer restraints alone (`rgi-t0`), and the
-conformer restraints together with the demonstrated restraint (`rgi-t1`, and `rgi-t2` for
-the second variant of the ligand-pose demonstration). `demos.py analyze` writes the
+conformer restraints together with the demonstrated restraint (`rgi-t1`). `demos.py analyze` writes the
 ligand RMSD to the crystal pose for every prediction.
 
 Both demonstrations -- the ligand-pose (2Q9M) and pocket (4MKV) examples -- also state

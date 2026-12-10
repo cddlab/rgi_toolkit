@@ -4,7 +4,7 @@ Boltz-2 and Chai-1 read the binding site as an input feature. The ligand-pose an
 pocket demonstrations of ``demos.py`` state that site once -- receptor residues and,
 where the demonstration has them, single ligand atoms -- and this module writes the
 statement in the form each predictor reads, so that the conditioning of a predictor
-can be compared with the reference-anchored restraints of the toolkit on one input.
+can be compared with the restraints of the toolkit on one input.
 It also measures how much of the site a finished prediction satisfies.
 
 The ``cond`` and ``cond-force`` arms carry no restraints: the predictor is given the
@@ -41,6 +41,16 @@ def per_atom(site, model):
     pocket of those atoms' receptor residues, which is its closest native form.
     """
     return site["kind"] == "contacts" and model != "chai-1"
+
+
+def residue_contacts(site):
+    """One contact per receptor residue, with the largest bound the site gives it."""
+    merged = {}
+    for contact in site["contacts"]:
+        resid = contact["resid"]
+        if resid not in merged or contact["max_distance"] > merged[resid]["max_distance"]:
+            merged[resid] = {"resid": resid, "max_distance": contact["max_distance"]}
+    return list(merged.values())
 
 
 def pocket_bound(site):
@@ -98,7 +108,7 @@ def chai_rows(site, sequence):
             else "crystal contact",
             "restraint_id": f"restraint_{index}",
         }
-        for index, contact in enumerate(site["contacts"])
+        for index, contact in enumerate(residue_contacts(site))
     ]
 
 
@@ -123,10 +133,11 @@ def satisfied(site, model, ligand, atoms, xyz):
     for atom, point in zip(atoms, xyz, strict=True):
         if atom.chain == RECEPTOR_CHAIN:
             receptor.setdefault(atom.resid, []).append(point)
+    contacts = site["contacts"] if per_atom(site, model) else residue_contacts(site)
     met = 0
-    for contact in site["contacts"]:
+    for contact in contacts:
         points = ligand[[contact["atom"]]] if per_atom(site, model) else ligand
         residue = np.asarray(receptor[contact["resid"]])
         distance = np.linalg.norm(points[:, None] - residue[None], axis=-1).min()
         met += distance <= bound(model, contact["max_distance"])
-    return {"contacts_within_bound": int(met), "contacts_total": len(site["contacts"])}
+    return {"contacts_within_bound": int(met), "contacts_total": len(contacts)}

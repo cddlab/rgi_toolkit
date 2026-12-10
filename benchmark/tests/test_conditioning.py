@@ -114,6 +114,27 @@ def test_satisfaction_follows_what_the_predictor_was_given():
     }
 
 
+def test_chai_reads_each_contacted_residue_once():
+    site = {
+        "kind": "contacts",
+        "contacts": [
+            *CONTACTS["contacts"],
+            {"atom": 1, "resid": 5, "max_distance": 6.5},
+        ],
+    }
+    rows = conditioning.chai_rows(site, SEQUENCE)
+    assert [(row["res_idxB"], row["max_distance_angstrom"]) for row in rows] == [
+        ("A2", 6.0),
+        ("L5", 6.5),
+    ]
+    ligand, atoms, xyz = prediction()
+    assert conditioning.satisfied(site, "chai-1", ligand, atoms, xyz) == {
+        "contacts_within_bound": 2,
+        "contacts_total": 2,
+    }
+    assert conditioning.satisfied(site, "boltz2", ligand, atoms, xyz)["contacts_total"] == 3
+
+
 def test_conditioned_inputs_carry_the_site_and_no_restraints(tmp_path):
     given = conditioning.payload(POCKET, "boltz2", NAMES, SEQUENCE)
     write_input(tmp_path, job("boltz2", arm="cond", conditioning=given))

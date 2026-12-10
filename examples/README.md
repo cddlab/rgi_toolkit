@@ -12,8 +12,8 @@ contains one setting per model.
 | `rmsd/` | QBP | Open/closed reference RMSD targets of 2.65/2.65 Å on 220 common Cα atoms |
 | `custom/dist-diff/` | DgoT, 419 residues | ΔD = D_in − D_out = 0.8 Å |
 | `ligand-dissociation/` | MDM2–p53 | Chain-centroid distance of 30.0 Å |
-| `ligand-pose-dist/` | PDB 2Q9M | Four ligand atoms against pocket atoms or a reference ligand |
-| `ligand-pocket/` | PDB 4MKV | Ligand centroid within 1.0 Å of the reference ligand centroid |
+| `ligand-pose-dist/` | PDB 2Q9M | Four ligand–protein atom distances within 0.5 Å above their crystal values |
+| `ligand-pocket/` | PDB 4MKV | Ligand centroid to pocket Cα centroid within 1.0 Å above its crystal value |
 
 The eleven predictors covered here are `boltz-2`, `protenix-v2`, `alphafold3`,
 `openfold-3`, `chai`, `esmfold2`, `opendde`, `rosettafold3`, `bioemu2`, `mol1`, and `intellifold`.
@@ -129,7 +129,7 @@ is the control: copy the input and delete the distance section. Run them like th
 examples:
 
 ```bash
-bash examples/ligand-pose-dist/alphafold3/run.sh 2q9m_template.json
+bash examples/ligand-pose-dist/alphafold3/run.sh 2q9m_contacts.json
 MSA_A3M=inputs/4mkv.a3m bash examples/ligand-pocket/esmfold2/run.sh
 ```
 
@@ -140,12 +140,12 @@ places the pocket atoms tens of Ångström apart, and the restraints then pull t
 apart instead of moving it: check the receptor before reading a failure as a restraint
 problem.
 
-`ligand-pose-dist/` holds two settings: `*_contacts` restrains each of four ligand atoms
-to the pocket atom nearest to it in the crystal structure, and `*_template` restrains the
-same atoms to the corresponding atoms of the crystal ligand, read from the reference PDB
-in the example directory. `ligand-pocket/` restrains the whole ligand centroid to the
-reference ligand centroid. The reference structures are superposed on the pocket Cα atoms
-of the prediction, and `move` lets only the ligand follow the restraint.
+`ligand-pose-dist/` bounds the distance from each of four ligand atoms to the protein heavy
+atom nearest to it in the crystal structure by that distance plus 0.5 Å; the four atoms are
+those that an unrestrained AlphaFold3 prediction places more than 2.5 Å from the crystal
+pose. `ligand-pocket/` bounds the distance from the ligand centroid to the centroid of the
+Cα atoms of the ten pocket residues by its crystal value plus 1.0 Å. Both restrain only
+atoms of the prediction, and `move` lets only the ligand follow the restraints.
 
 Each predictor names the atoms of a SMILES ligand in its own way, so the selections differ
 between the model directories even though the restrained atoms are the same: AlphaFold3,

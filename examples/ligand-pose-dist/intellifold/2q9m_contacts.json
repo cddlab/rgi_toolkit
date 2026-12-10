@@ -39,39 +39,35 @@
     },
     "distance_restraints_config": [
       {
-        "atom_selection1": "chain B and name C10",
-        "atom_selection2": "chain A and resid 288 and name OG",
-        "move": 1,
-        "flat-bottomed": {
-          "target_distance1": 3.28,
-          "target_distance2": 3.88
-        }
-      },
-      {
-        "atom_selection1": "chain B and name C2",
-        "atom_selection2": "chain A and resid 63 and name OG",
-        "move": 1,
-        "flat-bottomed": {
-          "target_distance1": 2.39,
-          "target_distance2": 2.99
-        }
-      },
-      {
         "atom_selection1": "chain B and name O3",
         "atom_selection2": "chain A and resid 118 and name CD2",
         "move": 1,
-        "flat-bottomed": {
-          "target_distance1": 3.5,
-          "target_distance2": 4.1
+        "flat-bottomed2": {
+          "target_distance2": 4.3
+        }
+      },
+      {
+        "atom_selection1": "chain B and name C11",
+        "atom_selection2": "chain A and resid 292 and name CD1",
+        "move": 1,
+        "flat-bottomed2": {
+          "target_distance2": 4.19
         }
       },
       {
         "atom_selection1": "chain B and name C12",
         "atom_selection2": "chain A and resid 292 and name CG",
         "move": 1,
-        "flat-bottomed": {
-          "target_distance1": 4.02,
-          "target_distance2": 4.62
+        "flat-bottomed2": {
+          "target_distance2": 4.82
+        }
+      },
+      {
+        "atom_selection1": "chain B and name C13",
+        "atom_selection2": "chain A and resid 149 and name CE1",
+        "move": 1,
+        "flat-bottomed2": {
+          "target_distance2": 4.8
         }
       }
     ]

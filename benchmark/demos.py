@@ -39,9 +39,6 @@ from variants import MODELS, SETTINGS, model_id
 
 # Ligand chain of every demonstration input; the protein is chain A.
 LIGAND_CHAIN = "B"
-# Reference structures written by prepare: the receptor plus the crystal ligand.
-REFERENCE_LIGAND_CHAIN = "L"
-POCKET_CUTOFF = 10.0
 
 
 def demonstrations(selected=None):
@@ -98,19 +95,6 @@ def sequence_offset(receptor, sequence):
     return offset
 
 
-def pocket_residues(receptor, ligand_xyz):
-    """Per-chain ordinals of the receptor residues lining the crystal ligand."""
-    ordinals = []
-    for ordinal, residue in enumerate(receptor[0][0], start=1):
-        ca = residue.find_atom("CA", "*")
-        if ca is None:
-            continue
-        distance = np.linalg.norm(ligand_xyz - np.array(ca.pos.tolist()), axis=1)
-        if distance.min() < POCKET_CUTOFF:
-            ordinals.append(ordinal)
-    return ordinals
-
-
 def near_residues(receptor, ligand_xyz, cutoff):
     """Per-chain ordinals of the receptor residues with a heavy atom near the ligand."""
     ordinals = []
@@ -121,58 +105,17 @@ def near_residues(receptor, ligand_xyz, cutoff):
     return ordinals
 
 
-def reference_name(mol, index):
-    return f"{mol.GetAtomWithIdx(index).GetSymbol().upper()}{index + 1}"
-
-
-def write_reference(path, receptor, smiles, ligand_xyz):
-    """Write the receptor, renumbered from 1, and the crystal ligand into one PDB.
-
-    Every residue is kept so that the per-chain ordinals of the fit selections
-    match those counted on the receptor.
-    """
-    mol = ligand_graph(smiles)
-    structure = gemmi.Structure()
-    model = gemmi.Model("1")
-    protein = receptor[0][0].clone()
-    protein.name = "A"
-    for ordinal, residue in enumerate(protein, start=1):
-        residue.seqid = gemmi.SeqId(ordinal, " ")
-    model.add_chain(protein)
-    chain = gemmi.Chain(REFERENCE_LIGAND_CHAIN)
-    residue = gemmi.Residue()
-    residue.name, residue.seqid, residue.het_flag = "LIG", gemmi.SeqId(1, " "), "H"
-    for index, point in enumerate(ligand_xyz):
-        atom = gemmi.Atom()
-        atom.name = reference_name(mol, index)
-        atom.element = gemmi.Element(mol.GetAtomWithIdx(index).GetSymbol())
-        atom.pos = gemmi.Position(*point)
-        atom.occ = 1.0
-        residue.add_atom(atom)
-    chain.add_residue(residue)
-    model.add_chain(chain)
-    structure.add_model(model)
-    structure.setup_entities()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    structure.write_pdb(str(path))
-
-
 def ordinals(values):
     return " ".join(str(value) for value in values)
 
 
-def reference_fit(ref_pdb, pocket, offset):
-    """Reference block that superposes the reference pocket on the prediction."""
-    return {
-        "ref1": {
-            "ref_pdb": ref_pdb,
-            "atom_selection_ref_fit": f"chain A and name CA and resid {ordinals(pocket)}",
-            "atom_selection_target_fit": (
-                f"chain A and name CA and resid {ordinals(o + offset for o in pocket)}"
-            ),
-            "pairing": "align",
-        }
-    }
+def pocket_distance(receptor, ligand_xyz, residues):
+    """Distance from the ligand centroid to the centroid of the Ca atoms of residues."""
+    chain = list(receptor[0][0])
+    ca = np.array(
+        [chain[ordinal - 1].find_atom("CA", "*").pos.tolist() for ordinal in residues]
+    )
+    return float(np.linalg.norm(ligand_xyz.mean(axis=0) - ca.mean(axis=0)))
 
 
 def nearest_protein_atoms(receptor, ligand_xyz, indices, offset, cutoff):
@@ -243,23 +186,23 @@ def binding_site(demo, receptor, ligand_xyz, offset, record):
     }
 
 
-def build(demo, row, reference_path):
-    """Restraints of every variant of one demonstration, with crystal targets."""
+def build(demo, row):
+    """Restraints of every variant of one demonstration, with crystal targets.
+
+    Every restraint acts between atoms of the prediction and moves only the ligand.
+    """
     smiles = row["smiles"]
     ligand_xyz = crystal_ligand(row["sdf"], smiles)
     receptor = receptor_structure(row["receptor"])
     offset = sequence_offset(receptor, row["sequence"])
     kind, record, built = demo["kind"], {}, {}
     if kind == "distance":
-        pocket = pocket_residues(receptor, ligand_xyz)
         for variant in variants(demo):
-            entries = []
             if variant["reference"] == "protein":
                 contacts = nearest_protein_atoms(
                     receptor, ligand_xyz, demo["atoms"], offset, variant["cutoff"]
                 )
                 record["contacts"] = contacts
-                slack = variant["slack"]
                 entries = [
                     {
                         "atom_selection1": ligand_selection([contact["atom"]]),
@@ -267,46 +210,36 @@ def build(demo, row, reference_path):
                             f"chain A and resid {contact['resid']} and name {contact['name']}"
                         ),
                         "move": demo["move"],
-                        "flat-bottomed": {
-                            "target_distance1": round(contact["distance"] - slack, 2),
-                            "target_distance2": round(contact["distance"] + slack, 2),
+                        "flat-bottomed2": {
+                            "target_distance2": round(
+                                contact["distance"] + variant["slack"], 2
+                            )
                         },
                     }
                     for contact in contacts
                 ]
-            else:
-                if reference_path is None:
-                    raise ValueError("Reference-anchored variants need a reference PDB")
-                write_reference(reference_path["path"], receptor, smiles, ligand_xyz)
-                record["reference"] = reference_path["path"].name
-                record["pocket_residues"] = pocket
-                refs = reference_fit(reference_path["relative"], pocket, offset)
-                mol = ligand_graph(smiles)
-                pairs = (
-                    [(None, None)]
-                    if variant.get("whole_ligand")
-                    else [
-                        (index, reference_name(mol, index)) for index in demo["atoms"]
-                    ]
+            elif variant["reference"] == "pocket":
+                pocket = near_residues(
+                    receptor, ligand_xyz, demo["conditioning"]["cutoff"]
                 )
+                distance = pocket_distance(receptor, ligand_xyz, pocket)
+                record["pocket_residues"] = [ordinal + offset for ordinal in pocket]
+                record["pocket_distance"] = distance
                 entries = [
                     {
-                        "atom_selection1": (
-                            f"chain {LIGAND_CHAIN}"
-                            if index is None
-                            else ligand_selection([index])
-                        ),
+                        "atom_selection1": f"chain {LIGAND_CHAIN}",
                         "atom_selection2": (
-                            f"ref1 and chain {REFERENCE_LIGAND_CHAIN}"
-                            if name is None
-                            else f"ref1 and chain {REFERENCE_LIGAND_CHAIN} and name {name}"
+                            "chain A and name CA and resid "
+                            f"{ordinals(ordinal + offset for ordinal in pocket)}"
                         ),
                         "move": demo["move"],
-                        "refs": copy.deepcopy(refs),
-                        "flat-bottomed2": {"target_distance2": variant["upper"]},
+                        "flat-bottomed2": {
+                            "target_distance2": round(distance + variant["slack"], 2)
+                        },
                     }
-                    for index, name in pairs
                 ]
+            else:
+                raise ValueError(f"Unknown restraint reference: {variant['reference']}")
             built[variant["name"]] = {"distance_restraints_config": entries}
         if demo.get("conditioning"):
             record["conditioning"] = binding_site(
@@ -402,10 +335,7 @@ def prepare(args):
         pose_hashes[f"../../data/{system}.sdf"] = hashlib.sha256(
             row["sdf"].read_bytes()
         ).hexdigest()
-        reference = data / f"{system}.reference.pdb"
-        built, values = build(
-            demo, row, {"path": reference, "relative": f"../../data/{reference.name}"}
-        )
+        built, values = build(demo, row)
         record[demo["name"]] = {"system": system, **values}
         for model in args.models:
             names = model_names(model, row["smiles"])
@@ -527,10 +457,7 @@ def write_examples(args):
     for demo in demos:
         row = rows[slug(demo["system"])]
         code = demo["system"].split("__")[0]
-        reference = root / demo["name"] / f"{code}_reference.pdb"
-        built, _ = build(
-            demo, row, {"path": reference, "relative": f"../{reference.name}"}
-        )
+        built, _ = build(demo, row)
         for model in example_models():
             names = model_names(model, row["smiles"])
             folder = model_directory(root, demo["name"], model)

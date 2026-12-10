@@ -26,9 +26,9 @@ demonstrations:
   system: 2q9m__1__1.A__1.B
   kind: distance
   summary: Guide a ligand predicted in the pocket with an incorrect pose.
-  # Farthest-point selection on the crystal ligand, so that the restraints fix
-  # the orientation as well as the position.
-  atoms: [14, 1, 10, 16]
+  # Ligand atoms that the unrestrained AlphaFold3 prediction places more than 2.5 A
+  # from the crystal pose and that have a protein heavy atom within the cutoff.
+  atoms: [10, 15, 16, 17]
   move: 1
   # Site given to the predictors that condition on contacts natively: the crystal
   # contacts of the `contacts` variant, each with the bound its restraints use.
@@ -37,17 +37,12 @@ demonstrations:
     variant: contacts
   variants:
   - name: contacts
-    # Nearest protein heavy atom in the crystal structure, within the cutoff.
+    # Upper bound on the distance to the nearest protein heavy atom in the crystal
+    # structure, which lies within the cutoff: the crystal distance plus the slack.
     reference: protein
     term: distances
-    cutoff: 5.0
-    slack: 0.3
-  - name: template
-    # Corresponding atom of the crystal ligand in an external reference structure.
-    # A reference-anchored entry is built as a custom term, not as a distance.
-    reference: ligand
-    term: custom
-    upper: 0.5
+    cutoff: 4.5
+    slack: 0.5
 - name: ligand-pocket
   system: 4mkv__1__1.B__1.L
   kind: distance
@@ -61,10 +56,9 @@ demonstrations:
     cutoff: 5.0
     max_distance: 6.0
   variants:
-  - name: centroid
-    # Whole-ligand centroid against the crystal ligand of the reference structure.
-    # A reference-anchored entry is built as a custom term, not as a distance.
-    reference: ligand
-    term: custom
-    whole_ligand: true
-    upper: 1.0
+  - name: pocket
+    # Upper bound on the distance from the ligand centroid to the centroid of the Ca
+    # atoms of the conditioned pocket: the crystal distance plus the slack.
+    reference: pocket
+    term: distances
+    slack: 1.0
