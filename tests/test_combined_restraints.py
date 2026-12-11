@@ -419,8 +419,9 @@ def test_minimize_skipped_above_start_sigma():
 
 
 def test_conformer_opt_in():
-    """Conformer restraints are opt-in: built only when conformer_restraints_config is
-    present AND the ligand is flagged conformer_restraints=True."""
+    """Conformer restraints are opt-in: built only for ligands flagged
+    conformer_restraints=True; a flag without conformer_restraints_config uses the
+    defaults of an empty block."""
     m = Chem.AddHs(Chem.MolFromSmiles("CC"))
     AllChem.EmbedMolecule(m, randomSeed=1)
     c = np.asarray(m.GetConformer().GetPositions())
@@ -441,12 +442,18 @@ def test_conformer_opt_in():
     cr.set_config(conf_cfg)
     cr.setup(MockAdapter(atoms, [LigandConf(m, c, np.arange(n))]))
     assert not cr.spec.has_conformer()
-    # (c) ligand flagged but NO conformer_restraints_config -> config gate: no conformer
+    # (c) ligand flagged but NO conformer_restraints_config -> default conformer terms
+    flagged = [
+        AtomRecord("A", i + 1, i, mol_type="ligand", conformer_restraints=True)
+        for i in range(n)
+    ]
     cr.set_config({})
     cr.setup(
-        MockAdapter(atoms, [LigandConf(m, c, np.arange(n), conformer_restraints=True)])
+        MockAdapter(
+            flagged, [LigandConf(m, c, np.arange(n), conformer_restraints=True)]
+        )
     )
-    assert not cr.spec.has_conformer()
+    assert cr.spec.has_conformer()
 
 
 def test_multiligand_conformer_setup():

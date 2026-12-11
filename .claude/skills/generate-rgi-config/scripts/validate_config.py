@@ -202,6 +202,35 @@ def _has_conformer_optin(enclosing: dict, cfg: dict) -> bool:
     return found[0]
 
 
+_DEFAULT_CONFORMER_TERMS = ("bond", "angle", "chiral", "cistrans", "vdw")
+_LIGAND_KEYS = {"smiles", "ccd", "ccdCodes", "ccd_codes", "ccd_code"}
+
+
+def _has_ligand_optin(data) -> bool:
+    """True if a ligand object carries ``conformer_restraints: true`` (best effort)."""
+
+    def _is_ligand(obj: dict, parent_key) -> bool:
+        if parent_key == "ligand" or _LIGAND_KEYS & set(obj):
+            return True
+        kinds = (obj.get("molecule_type"), obj.get("entity_type"))
+        return any(str(kind).lower() == "ligand" for kind in kinds if kind)
+
+    def _walk(o, parent_key=None) -> bool:
+        if isinstance(o, dict):
+            flag = o.get("conformer_restraints")
+            if isinstance(flag, dict):
+                if any(coerce_bool(v) for v in flag.values()):
+                    return True
+            elif coerce_bool(flag) and _is_ligand(o, parent_key):
+                return True
+            return any(_walk(v, k) for k, v in o.items())
+        if isinstance(o, list):
+            return any(_walk(v, parent_key) for v in o)
+        return False
+
+    return _walk(data)
+
+
 def _validate_one(location: str, cfg: dict, enclosing: dict, *, base_dir=None) -> int:
     print(f"\n=== {location} ===")
     errors = 0
@@ -233,7 +262,13 @@ def _validate_one(location: str, cfg: dict, enclosing: dict, *, base_dir=None) -
         for t in ("bond", "angle", "chiral", "cistrans", "vdw")
         if conformer_weight(conf, t) > 0
     ]
-    if conf_terms:
+    if conf is None and _has_ligand_optin(enclosing):
+        conf_terms = list(_DEFAULT_CONFORMER_TERMS)
+        print(
+            f"    conformer terms: {', '.join(conf_terms)} "
+            "(defaults enabled by the ligand opt-in)"
+        )
+    elif conf_terms:
         print(f"    conformer terms: {', '.join(conf_terms)}")
 
     # 2. selection-DSL syntax
@@ -282,7 +317,14 @@ def main(argv: list[str]) -> int:
             continue
         found = list(_find_configs(data))
         if not found:
-            print("  ⚠ no restraints_config found in this file.")
+            if _has_ligand_optin(data):
+                print(
+                    "  ✓ no restraints_config: the ligand opt-in enables the default "
+                    "conformer restraints "
+                    f"({', '.join(_DEFAULT_CONFORMER_TERMS)})."
+                )
+            else:
+                print("  ⚠ no restraints_config found in this file.")
             continue
         for location, cfg, enclosing in found:
             n_configs += 1

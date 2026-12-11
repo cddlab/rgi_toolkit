@@ -50,10 +50,11 @@ engine performs the configured relaxation and stereo checks.
 
 The shared [configuration reference](config.md) defines distance, angle, dihedral,
 reference RMSD, ligand conformer and custom restraints. Each input keeps
-its own `restraints_config`. Omitting it preserves native sampling.
+its own `restraints_config`. Omitting it preserves native sampling unless a ligand
+opts in.
 
 Conformer restraints additionally require `"conformer_restraints": true` on each
-ligand entity to be restrained. Other restraints need no entity opt-in.
+ligand entity to be restrained; the flag alone applies the default conformer terms. Other restraints need no entity opt-in.
 `resid` is the per-chain 1-based residue/token ordinal; ligand atoms and atomized
 modified residues occupy separate tokens. `index` refers to the model coordinate
 array, so it can include padding gaps. Qualify protein selections with `chain A`.

@@ -238,6 +238,10 @@ class AF3RestraintAdapter:
                     ),
                 )
 
+    def has_ligand_conformer_optin(self) -> bool:
+        # The shims pass only opted-in ligands, as iter_ligand_confs assumes.
+        return any(mol is not None for _, mol, _ in self.ligand_mols)
+
     def iter_ligand_confs(self) -> Iterator[LigandConf]:
         """Yield one LigandConf per shim-resolved ligand mol."""
         try:

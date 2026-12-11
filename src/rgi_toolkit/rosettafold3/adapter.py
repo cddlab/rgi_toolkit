@@ -6,7 +6,11 @@ from typing import Iterator
 
 import numpy as np
 
-from rgi_toolkit._biotite_adapter import biotite_get_elements, biotite_ligand_confs
+from rgi_toolkit._biotite_adapter import (
+    biotite_get_elements,
+    biotite_ligand_confs,
+    biotite_ligand_optin,
+)
 from rgi_toolkit._mol_build import align_stereo_mol
 from rgi_toolkit.atom_context import AtomRecord, LigandConf
 
@@ -43,13 +47,19 @@ class RoseTTAFold3Adapter:
             ("mol_types", self._mol_types),
         ):
             if value.shape != (n_atom,):
-                raise ValueError(f"RoseTTAFold3 {name} must follow the processed atom order")
+                raise ValueError(
+                    f"RoseTTAFold3 {name} must follow the processed atom order"
+                )
         if self._positions.shape != (n_atom, 3):
-            raise ValueError("RoseTTAFold3 ref_pos must have shape (number of atoms, 3)")
+            raise ValueError(
+                "RoseTTAFold3 ref_pos must have shape (number of atoms, 3)"
+            )
         if not np.isfinite(self._positions).all():
             raise ValueError("RoseTTAFold3 reference positions must be finite")
         if not set(self._mol_types).issubset({None, "protein", "dna", "rna", "ligand"}):
-            raise ValueError("RoseTTAFold3 mol_types must contain normalized molecular types")
+            raise ValueError(
+                "RoseTTAFold3 mol_types must contain normalized molecular types"
+            )
 
     def _conformer_flags(self) -> np.ndarray:
         aa = self.atom_array
@@ -109,7 +119,9 @@ class RoseTTAFold3Adapter:
         ):
             lookup = {name: i for i, name in enumerate(target_names)}
             if not set(target_names).issubset(source_names):
-                raise ValueError(f"RoseTTAFold3 chain {chain}: source atom names do not match")
+                raise ValueError(
+                    f"RoseTTAFold3 chain {chain}: source atom names do not match"
+                )
             subset = Chem.RWMol(source)
             for i in reversed(range(len(source_names))):
                 if source_names[i] not in lookup:
@@ -118,8 +130,13 @@ class RoseTTAFold3Adapter:
             mapping = [lookup[name] for name in source_names if name in lookup]
         aligned = align_stereo_mol(source, target, source_to_target=mapping)
         if aligned is None:
-            raise ValueError(f"RoseTTAFold3 chain {chain}: cannot map source ligand chemistry")
+            raise ValueError(
+                f"RoseTTAFold3 chain {chain}: cannot map source ligand chemistry"
+            )
         return aligned
+
+    def has_ligand_conformer_optin(self) -> bool:
+        return biotite_ligand_optin(self.atom_array, self._mol_types == "ligand")
 
     def iter_ligand_confs(self) -> Iterator[LigandConf]:
         def post_build(chain, mol, coords, indices, elements, bonds):

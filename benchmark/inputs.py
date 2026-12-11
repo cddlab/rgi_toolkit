@@ -121,7 +121,7 @@ def write_input(folder, job):
             write_csv(folder / "constraints.csv", given["rows"])
         if rc:
             if smiles:
-                rc["conformer_restraints"] = {"B": True}
+                rc["conformer_restraints"] = {"B": enabled}
             (folder / "restraints.yaml").write_text(yaml.safe_dump(rc, sort_keys=False))
     elif model == "rosettafold3":
         obj = {

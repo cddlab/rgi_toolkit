@@ -457,7 +457,7 @@ def _stereo_aa():
     )
 
 
-def _chemistry_adapter(tool, source, smiles):
+def _chemistry_adapter(tool, source, smiles, optin=True):
     """Exercise each real adapter using the same complete ligand graph."""
     from types import SimpleNamespace
 
@@ -487,7 +487,7 @@ def _chemistry_adapter(tool, source, smiles):
                 "asym_id": torch.ones((1, n_atoms), dtype=torch.long),
                 "atom_pad_mask": torch.ones((1, n_atoms), dtype=torch.bool),
                 "ref_element": torch.tensor(elements[None]),
-                "ref_conformer_restraint": torch.ones((1, n_atoms), dtype=torch.bool),
+                "ref_conformer_restraint": torch.full((1, n_atoms), optin),
                 "record": [
                     SimpleNamespace(
                         chains=[SimpleNamespace(chain_id=1, chain_name="B")]
@@ -511,7 +511,7 @@ def _chemistry_adapter(tool, source, smiles):
             },
             {"B": 1},
             _POLY,
-            ligand_mols=[("B", Chem.Mol(source), True)],
+            ligand_mols=[("B", Chem.Mol(source), True)] if optin else [],
         )
     if tool == "chai":
         from rgi_toolkit.chai.adapter import ChaiStructureAdapter
@@ -528,7 +528,7 @@ def _chemistry_adapter(tool, source, smiles):
             ),
             n_atoms,
             smiles_by_subchain={"B": smiles},
-            conf_restraints_by_subchain={"B": True},
+            conf_restraints_by_subchain={"B": optin},
         )
     if tool == "esmfold2":
         from rgi_toolkit.esmfold2.adapter import ESMFold2Adapter
@@ -552,7 +552,7 @@ def _chemistry_adapter(tool, source, smiles):
                     asym_id=1,
                     chain_id="B",
                     source_smiles=smiles,
-                    conformer_restraints=True,
+                    conformer_restraints=optin,
                     ligand_bond_orders=[(names[i], names[j], o) for i, j, o in bonds],
                 )
             ],
@@ -569,7 +569,7 @@ def _chemistry_adapter(tool, source, smiles):
         mol_type=["ligand"] * n_atoms,
         atom_name=names,
         res_name=["UNL"] * n_atoms,
-        conformer_restraints=[True] * n_atoms,
+        conformer_restraints=[optin] * n_atoms,
     )
     features = {
         "atom_array": aa,
@@ -945,3 +945,46 @@ def test_opendde_adapter_imports_no_tool_or_torch():
         name == "opendde" or name.startswith("opendde.") for name in newly_loaded
     )
     assert "torch" not in newly_loaded
+
+
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "boltz",
+        "alphafold3",
+        "chai",
+        "esmfold2",
+        "protenix",
+        "openfold3",
+        "opendde",
+        "rosettafold3",
+    ],
+)
+@pytest.mark.parametrize("optin", [True, False])
+def test_ligand_optin_check_matches_ligand_confs(tool, optin):
+    smiles = "C[C@H](O)/C=C/Cl"
+    source = Chem.AddHs(Chem.MolFromSmiles(smiles))
+    AllChem.EmbedMolecule(source, randomSeed=7)
+    source = Chem.RemoveHs(source)
+    adapter = _chemistry_adapter(tool, source, smiles, optin=optin)
+    assert adapter.has_ligand_conformer_optin() is optin
+    assert (
+        any(conf.conformer_restraints for conf in adapter.iter_ligand_confs()) is optin
+    )
+
+
+@pytest.mark.parametrize(
+    "flags, expected", [([True, True, False], True), ([False, False, True], False)]
+)
+def test_protenix_optin_check_ignores_hetero_polymer_residues(flags, expected):
+    from rgi_toolkit.protenix.adapter import ProtenixAdapter
+
+    # The protein atom is a hetero (modified) residue; mol_type keeps it a polymer.
+    aa = _fake_aa(
+        annots=["mol_type", "conformer_restraints"],
+        mol_type=["ligand", "ligand", "protein"],
+        conformer_restraints=flags,
+    )
+    aa.hetero = np.array([True, True, True])
+    adapter = ProtenixAdapter({"atom_array": aa, "atom_to_token_idx": np.zeros((1, 3))})
+    assert adapter.has_ligand_conformer_optin() is expected

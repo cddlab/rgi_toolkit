@@ -28,7 +28,8 @@ separate FASTA (the ligand is a SMILES string).
 
 Chai's FASTA cannot carry the flag, so conformer opt-in lives **in the sidecar** as a
 `conformer_restraints` map keyed by ligand chain ID. Set each ligand
-independently; absent/false entries remain unrestrained. Chai drops
+independently; absent/false entries remain unrestrained. A sidecar that holds only
+this map applies the default conformer terms. Chai drops
 intra-ligand bond orders at every layer, so the adapter rebuilds the molecule from the source SMILES
 (Kekulized → correct valence + aromaticity + stereo) — bond/angle/chiral/cistrans targets retain the input chemistry.
 

@@ -141,7 +141,11 @@ def main() -> None:
     entities = [ProteinInput(id=protein["id"], sequence=protein["sequence"], msa=msa)]
     for ligand in data.get("ligands", []):
         entities.append(
-            LigandInput(id=ligand["id"], smiles=ligand["smiles"], conformer_restraints=True)
+            LigandInput(
+                id=ligand["id"],
+                smiles=ligand["smiles"],
+                conformer_restraints=ligand.get("conformer_restraints", True),
+            )
         )
     model = EsmFold2Model.from_pretrained("biohub/ESMFold2", device="cuda")
     model.train(False)
@@ -153,7 +157,7 @@ def main() -> None:
         seed=0,
         msa_max_depth=1024,
         msa_column_mask_rate=0.1,
-        restraints_config=data["restraints_config"],
+        restraints_config=data.get("restraints_config"),
     )
     output = path.parent / "out" / path.stem
     output.mkdir(parents=True, exist_ok=True)

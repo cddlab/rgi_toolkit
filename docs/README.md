@@ -36,8 +36,8 @@ Guides are available for the following predictor integrations.
 - `resid` is the per-chain, 1-based residue or token ordinal. It is not an author residue number
   or a global index. Qualify residue selections with `chain`.
 - Use `start_sigma` and `stop_sigma` to set each restraint's activation window.
-- Conformer terms require both `conformer_restraints_config` and a per-ligand opt-in. The opt-in
-  location differs by tool.
+- Conformer terms require a per-ligand opt-in, whose location differs by tool. Without
+  `conformer_restraints_config`, the opt-in alone applies the defaults of an empty block.
 - The backend is inferred from the predictor. `gpu` selects the PyTorch device and is inert for
   AlphaFold 3 and IntelliFold's JAX paths.
 - Config validation checks schema and selection syntax. Runtime `built spec:` counts confirm

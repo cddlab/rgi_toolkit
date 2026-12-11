@@ -33,7 +33,9 @@ def fake_run(calls, returncode, stdout):
     ("returncode", "stdout", "expected"),
     [(-11, "", False), (0, "RGI_CUDA_GRAPH_PROBE_OK\n", True), (0, "", False)],
 )
-def test_probe_verdict_is_cached_on_disk(isolated, monkeypatch, returncode, stdout, expected):
+def test_probe_verdict_is_cached_on_disk(
+    isolated, monkeypatch, returncode, stdout, expected
+):
     calls = []
     monkeypatch.setattr(probe.subprocess, "run", fake_run(calls, returncode, stdout))
     assert probe.supported() is expected

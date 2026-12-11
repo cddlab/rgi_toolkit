@@ -19,7 +19,8 @@ always construct `CombinedRestraints()` directly.
 
 ## `setup(adapter, nbatch=1, config=None)`
 - `config=`: pass the tool's `restraints_config` dict; setup calls `set_config`
-  internally, folding the old `set_config` + `setup` into one call.
+  internally, folding the old `set_config` + `setup` into one call. `None` keeps the
+  defaults, so a ligand opt-in alone still builds the default conformer terms.
 - It resolves distance selections via `adapter.iter_atoms`, builds the conformer
   spec via `adapter.iter_ligand_confs` + the featurizer. The backend is **inferred
   from invocation** (`get_minimizer()` → jax for a JAX tool; `minimize(coords)` →
@@ -47,6 +48,23 @@ Returns a pure `(coords, sigma) -> coords` closure with no Python side effects,
 safe to call inside `lax.scan` / `hk.scan`. Build the spec outside the scan (it
 is numpy work done at build time), grab the closure once, then call it per step
 inside the compiled loop.
+
+## Gate: start RGI only when it has work
+Start RGI when the input has a `restraints_config` **or** a ligand opted into conformer
+restraints; a ligand opt-in alone receives the `{}` conformer defaults. Test the ligand
+opt-in with the tool's own molecule-type field on data already in hand, before
+building the adapter, and ignore polymer opt-ins. Drop an inactive instance so the loop
+never calls `minimize`. Inputs with neither keep the untouched upstream path.
+
+```python
+rc = record.restraints_config                           # may be None
+if rc is not None or any_ligand_conformer_optin(feats):  # tool-local, cheap
+    from rgi_toolkit.combined import CombinedRestraints
+    restr = CombinedRestraints()
+    restr.setup(ToolAdapter(feats), nbatch=multiplicity, config=rc)
+    if not restr.is_active():
+        restr = None
+```
 
 ## PyTorch hook (boltz / protenix): where in the loop
 Right after the network's denoised prediction, before the Euler/integrator step:

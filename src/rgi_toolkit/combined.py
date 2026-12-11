@@ -53,6 +53,27 @@ def _enable_verbose_logging() -> None:
     pkg.setLevel(logging.INFO)
 
 
+def _ligand_conformer_optin(adapter) -> bool:
+    """True if a ligand opted into conformer restraints.
+
+    Adapters answer from flags they already hold; the record scan is the fallback for
+    adapters without ``has_ligand_conformer_optin``.
+    """
+    check = getattr(adapter, "has_ligand_conformer_optin", None)
+    if check is not None:
+        return bool(check())
+    if not hasattr(adapter, "iter_atoms"):
+        return False
+    return any(
+        getattr(record, "conformer_restraints", False)
+        and polymer_type(
+            getattr(record, "mol_type", None), getattr(record, "resname", None)
+        )
+        is None
+        for record in adapter.iter_atoms()
+    )
+
+
 class CombinedRestraints:
     def __init__(self) -> None:
         self.config = RestraintsConfig()
@@ -153,8 +174,14 @@ class CombinedRestraints:
         for cd in custom_data:
             cd.resolve_sites(adapter)
 
+        conformer_config = cfg.conformer_config
+        implicit_conformer = conformer_config is None and _ligand_conformer_optin(
+            adapter
+        )
+        if implicit_conformer:
+            conformer_config = {}
         has_conformer = any(
-            _conf_weight(cfg.conformer_config, term) > 0 for term in CONF_KEYS
+            _conf_weight(conformer_config, term) > 0 for term in CONF_KEYS
         )
         atom_records = (
             list(adapter.iter_atoms())
@@ -179,7 +206,7 @@ class CombinedRestraints:
                 elements = adapter.get_elements()
             except Exception as exc:
                 # Element lookup failures are fatal only when VdW is enabled.
-                if _conf_weight(cfg.conformer_config, "vdw") > 0:
+                if _conf_weight(conformer_config, "vdw") > 0:
                     raise
                 logger.warning("get_elements failed, VdW disabled: %s", exc)
 
@@ -195,7 +222,7 @@ class CombinedRestraints:
         self.spec = build_spec(
             ligand_confs,
             cfg.distance_data,
-            cfg.conformer_config,
+            conformer_config,
             elements=elements,
             conf_start_sigma=cfg.conf_start_sigma,
             conf_stop_sigma=cfg.conf_stop_sigma,
@@ -220,31 +247,31 @@ class CombinedRestraints:
                 print("[rgi_toolkit] setup: NO ACTIVE RESTRAINTS", flush=True)
             return
         self._warn_never_active()
+        if not (implicit_conformer or cfg.verbose):
+            return
+        term_counts = {
+            term.key: int(array.mask.sum())
+            for term, array in iter_spec_terms(self.spec)
+        }
+        conf_counts = " ".join(
+            f"{key}={term_counts.get(key, 0)}"
+            for key in ("bond", "angle", "chiral", "cistrans")
+        )
+        if implicit_conformer:
+            # Without a config verbose is off, so this is the only setup diagnostic.
+            msg = (
+                "[rgi_toolkit] conformer restraints enabled by ligand opt-in "
+                f"(default settings): {conf_counts} vdw={self._vdw_summary()}"
+            )
+            logger.info(msg)
+            print(msg, flush=True)
         if cfg.verbose:
-            term_counts = {
-                term.key: int(array.mask.sum())
-                for term, array in iter_spec_terms(self.spec)
-            }
             d = self.spec.distance
             n_dist = term_counts.get("distance", 0)
             n_rmsd = term_counts.get("rmsd", 0)
             n_grp_angle = term_counts.get("group_angle", 0)
             n_grp_dihedral = term_counts.get("group_dihedral", 0)
-            vc = self.spec.vdw_config
-            avc = self.spec.active_vdw_config
-            sv = self.spec.vdw  # static intra + inter-ligand pairs (energy layer)
-            vdw_bits = []
-            if sv is not None:
-                vdw_bits.append(f"{int(sv.mask.sum())}static")
-            if vc is not None:
-                vdw_bits.append(
-                    f"{len(vc.ligand_local)}lig/{len(vc.background_global)}bg"
-                )
-            if avc is not None:
-                vdw_bits.append(
-                    f"{int(avc.polymer_mask.sum())}poly/{avc.max_neighbors}nn"
-                )
-            vdw_s = "+".join(vdw_bits) if vdw_bits else "off"
+            vdw_s = self._vdw_summary()
             if d is None or n_dist == 0:
                 dist_ss = "n/a"
             else:
@@ -255,10 +282,6 @@ class CombinedRestraints:
                     else f"{float(ss.min()):g}..{float(ss.max()):g}"
                 )
 
-            conf_counts = " ".join(
-                f"{key}={term_counts.get(key, 0)}"
-                for key in ("bond", "angle", "chiral", "cistrans")
-            )
             # ref-anchored built-in distance/angle/dihedral live in spec.custom (kind ref_geom);
             # break them out so they are visibly built (they do not show in the distances= count).
             _rg = [c for c in self.spec.custom if getattr(c, "kind", "") == "ref_geom"]
@@ -282,6 +305,19 @@ class CombinedRestraints:
             )
             logger.info(msg)
             print(msg, flush=True)
+
+    def _vdw_summary(self) -> str:
+        vc = self.spec.vdw_config
+        avc = self.spec.active_vdw_config
+        sv = self.spec.vdw  # static intra + inter-ligand pairs (energy layer)
+        vdw_bits = []
+        if sv is not None:
+            vdw_bits.append(f"{int(sv.mask.sum())}static")
+        if vc is not None:
+            vdw_bits.append(f"{len(vc.ligand_local)}lig/{len(vc.background_global)}bg")
+        if avc is not None:
+            vdw_bits.append(f"{int(avc.polymer_mask.sum())}poly/{avc.max_neighbors}nn")
+        return "+".join(vdw_bits) if vdw_bits else "off"
 
     def _warn_never_active(self) -> None:
         """Warn about negative start_sigma and reject empty sigma/step windows.

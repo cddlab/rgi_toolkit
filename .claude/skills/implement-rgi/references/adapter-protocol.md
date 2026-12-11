@@ -24,6 +24,7 @@ consumes the records they yield.
     per-ligand input flag (e.g. `conformer_restraints: true` on the ligand object). A
     ligand left `False` gets no conformer restraints even when `conformer_restraints_config`
     is present (the featurizer logs a warning if a config is present but no ligand opted in).
+    A `True` ligand without `conformer_restraints_config` receives the `{}` defaults.
 
 ## Methods
 
@@ -33,6 +34,11 @@ consumes the records they yield.
 | `num_atoms()` | conformer / VdW | padded atom count (`int`) |
 | `get_elements()` | dynamic fixed-background VdW | `(num_atoms,)` atomic numbers, padding → 0 |
 | `iter_ligand_confs()` | conformer / VdW | `Iterator[LigandConf]`, one per ligand |
+| `has_ligand_conformer_optin()` | conformer without a config block | `bool`: any ligand that `iter_ligand_confs` would yield is opted in |
+
+`has_ligand_conformer_optin()` must be cheap: test flags the adapter already holds and
+never build RDKit mols. Without it, setup scans `iter_atoms` for a flagged non-polymer
+record whenever the config has no conformer block.
 
 `setup()` calls `iter_atoms` (through `DistanceData.resolve_sites`),
 `iter_ligand_confs`, and `get_elements` as needed. Omitting an optional method

@@ -161,7 +161,8 @@ residue ranges, molecule types and boolean expressions.
 
 Use `start_sigma` and `stop_sigma` on each restraint entry, or on the shared
 conformer block, to control its activation window. Conformer restraints also
-require a per-ligand opt-in in the predictor's input. See the
+require a per-ligand opt-in in the predictor's input; the opt-in alone applies the
+default conformer terms. See the
 [configuration reference](docs/config.md) for penalty shapes, weights, reference
 groups and custom expressions.
 

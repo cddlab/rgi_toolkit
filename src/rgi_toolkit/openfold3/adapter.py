@@ -29,7 +29,11 @@ from typing import Iterator
 
 import numpy as np
 
-from rgi_toolkit._biotite_adapter import biotite_get_elements, biotite_ligand_confs
+from rgi_toolkit._biotite_adapter import (
+    biotite_get_elements,
+    biotite_ligand_confs,
+    biotite_ligand_optin,
+)
 from rgi_toolkit._mol_build import align_stereo_mol
 from rgi_toolkit.atom_context import AtomRecord, LigandConf
 
@@ -142,6 +146,11 @@ class Openfold3Adapter:
             n = min(len(source), self._n_atom)
             positions[:n] = source[:n]
         return positions
+
+    def has_ligand_conformer_optin(self) -> bool:
+        if self.atom_array is None:
+            return False
+        return biotite_ligand_optin(self.atom_array, self._ligand_mask())
 
     def iter_ligand_confs(self) -> Iterator[LigandConf]:
         aa = self.atom_array

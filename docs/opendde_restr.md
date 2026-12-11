@@ -206,7 +206,9 @@ opendde pred \
   --step 200
 ```
 
-No RGI CLI flag is required. An input job without `restraints_config` follows the upstream path.
+No RGI CLI flag is required. An input job without `restraints_config` and without a ligand
+`conformer_restraints: true` follows the upstream path; the ligand opt-in alone enables the
+default conformer restraints.
 Native training-free guidance is independently enabled with `--use_tfg_guidance true`; when both
 are active, each diffusion step applies native TFG first and RGI second.
 

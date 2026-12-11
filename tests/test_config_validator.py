@@ -154,6 +154,41 @@ def test_validator_checks_empty_windows(validator):
     )
 
 
+def _boltz_input(optin, *, ligand=True, config=None):
+    entity = {"id": "B", "conformer_restraints": optin}
+    if ligand:
+        entity["smiles"] = "CCO"
+        sequence = {"ligand": entity}
+    else:
+        entity["sequence"] = "GG"
+        sequence = {"protein": entity}
+    data = {"sequences": [sequence]}
+    if config is not None:
+        data["restraints_config"] = config
+    return data
+
+
+@pytest.mark.parametrize(
+    "data, expected",
+    [
+        (_boltz_input(True), "ligand opt-in enables the default conformer"),
+        (_boltz_input(False), "no restraints_config found"),
+        (_boltz_input(True, ligand=False), "no restraints_config found"),
+        (
+            _boltz_input(True, config={"verbose": True}),
+            "(defaults enabled by the ligand opt-in)",
+        ),
+    ],
+)
+def test_validator_reports_ligand_optin_defaults(
+    validator, tmp_path, capsys, data, expected
+):
+    path = tmp_path / "input.json"
+    path.write_text(json.dumps(data))
+    assert validator["main"]([str(path)]) == 0
+    assert expected in capsys.readouterr().out
+
+
 # Bounded fixture discovery excludes generated prediction directories.
 EXAMPLES = sorted(
     path

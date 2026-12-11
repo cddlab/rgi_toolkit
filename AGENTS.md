@@ -245,8 +245,16 @@ Design = **3 layers + autodiff + static shapes + GPU-complete optimization**:
 
 #### `featurizer.py`
 
-An empty conformer block enables bond/angle/chiral/cistrans/vdw at weight 1; absent/null
-blocks disable the layer. Conformer
+An empty conformer block enables bond/angle/chiral/cistrans/vdw at weight 1. An absent/null
+block (or no `restraints_config` at all) takes the same defaults when a LIGAND opted in:
+`CombinedRestraints.setup` asks `adapter.has_ligand_conformer_optin()` — a cheap test on
+flags the adapter already holds, falling back to one `iter_atoms` scan for adapters
+without it — and prints one `conformer restraints enabled by ligand opt-in` line with the
+term counts, since `verbose` is off without a config. A polymer-only opt-in never enables
+the layer, so inputs without a ligand opt-in do no conformer work. Every tool gate starts
+RGI when `restraints_config` is present OR a ligand opted in (tested on the tool's own
+data, without building the adapter or a spec), and drops an inactive instance so
+`minimize` is never called. Conformer
 restraints are ligand-only in v1.0.0: when a conformer term is enabled,
 `CombinedRestraints.setup` raises if a protein/DNA/RNA `AtomRecord` carries
 `conformer_restraints` (polymer geometry, the monomer library, the conformer `plane` and

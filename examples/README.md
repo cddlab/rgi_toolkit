@@ -141,8 +141,17 @@ MSA_A3M=inputs/qbp.a3m bash examples/conformer/esmfold2/run.sh
 The setup log should report `bonds=9 angles=11 chirals=1 cistrans=0` for the ligand,
 and VdW for its ten heavy atoms against the protein (`vdw=10lig/1762bg` with Boltz-2).
 Glutamine has no acyclic C=C bond, so `cistrans=0` is expected; the term is kept so the
-same settings apply to other ligands. A prediction without the conformer restraints is the
-control: copy the input and delete `conformer_restraints_config`.
+same settings apply to other ligands.
+
+The ligand's `conformer_restraints: true` alone is enough: without
+`conformer_restraints_config`, or without `restraints_config` at all, the ligand receives
+the defaults of an empty block, and setup prints `conformer restraints enabled by ligand
+opt-in` with the same counts. These defaults differ from the example settings: they are
+active from the first diffusion step (`start_sigma` is unbounded). For Chai, the minimal
+sidecar contains only `conformer_restraints: {B: true}`. The control is therefore a copy of
+the input with `conformer_restraints: false` on the ligand. For Chai, remove the
+`conformer_restraints` map from the sidecar. For ESMFold2, set the flag in the JSON ligand
+entry.
 
 These inputs were written once with the per-model writers of the demonstrations below and
 are maintained by hand; they are not part of `demos.yaml`.

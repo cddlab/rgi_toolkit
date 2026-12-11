@@ -192,8 +192,9 @@ uv run --no-project --python .venv/bin/python rf3 fold \
   early_stopping_plddt_threshold=null seed=0
 ```
 
-Omitted or null `restraints_config` retains ordinary RoseTTAFold3 sampling; an empty object
-adds no restraints. Each job receives its own configuration and every diffusion
+Omitted or null `restraints_config` retains ordinary RoseTTAFold3 sampling unless a ligand
+component opts into conformer restraints, which alone enables their defaults; an empty
+object adds no other restraints. Each job receives its own configuration and every diffusion
 sample is optimized independently. Set `skip_existing=false` when comparing
 configurations in an output directory that already contains predictions.
 

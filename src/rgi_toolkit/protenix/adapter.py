@@ -18,7 +18,11 @@ from typing import Iterator
 
 import numpy as np
 
-from rgi_toolkit._biotite_adapter import biotite_get_elements, biotite_ligand_confs
+from rgi_toolkit._biotite_adapter import (
+    biotite_get_elements,
+    biotite_ligand_confs,
+    biotite_ligand_optin,
+)
 from rgi_toolkit._mol_build import align_stereo_mol
 from rgi_toolkit.atom_context import AtomRecord, LigandConf
 
@@ -109,6 +113,17 @@ class ProtenixAdapter:
 
     def get_reference_space_uid(self) -> np.ndarray:
         return self._feature_numpy("ref_space_uid").astype(np.int64)
+
+    def has_ligand_conformer_optin(self) -> bool:
+        aa = self.atom_array
+        if aa is None:
+            return False
+        # mol_type excludes modified polymer residues, which hetero would include.
+        if "mol_type" in aa.get_annotation_categories():
+            ligand = np.char.lower(np.asarray(aa.mol_type).astype(str)) == "ligand"
+        else:
+            ligand = np.asarray(aa.hetero, dtype=bool)
+        return biotite_ligand_optin(aa, ligand)
 
     def iter_ligand_confs(self) -> Iterator[LigandConf]:
         aa = self.atom_array

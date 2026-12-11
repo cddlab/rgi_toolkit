@@ -203,6 +203,20 @@ class ChaiStructureAdapter:
         Chem.AssignStereochemistryFrom3D(mol)
         return mol, stereo_mol
 
+    def has_ligand_conformer_optin(self) -> bool:
+        opted = {
+            str(chain)
+            for chain, flag in self._conf_restraints_by_subchain.items()
+            if bool(flag)
+        }
+        if not opted or self.sc is None:
+            return False
+        entity = np.asarray(self.sc.token_entity_type)
+        return any(
+            chain in opted and int(entity[token]) == _LIGAND_ENTITY
+            for token, chain in enumerate(self._token_chains())
+        )
+
     def iter_ligand_confs(self) -> Iterator[LigandConf]:
         sc = self.sc
         if sc is None:

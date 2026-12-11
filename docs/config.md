@@ -503,7 +503,13 @@ error during `setup`.
 conformer_restraints_config: {}  # Enable the five default terms at weight 1.
 ```
 
-An omitted or null block disables conformer restraints. An empty or partial
+A ligand opt-in alone is enough: when the block is omitted or null, or the input
+has no `restraints_config` at all, an opted-in ligand receives the defaults of an
+empty block. Setup then prints one line with the resulting term counts, because
+`verbose` is off without a configuration. Chai's minimal form is a sidecar that
+contains only its opt-in map. An opt-in on a protein, DNA, or RNA chain does not
+enable the block by itself; together with a ligand opt-in it raises the polymer
+error above. To leave a ligand unrestrained, remove its opt-in. An empty or partial
 mapping enables bond, angle, chiral, cistrans, and VdW at weight 1 on opted-in
 ligands. Set a term's `weight` to zero to disable it. The shared `start_sigma` and `stop_sigma` keys control all
 conformer terms together; a shared step window is also supported.
@@ -627,7 +633,8 @@ conformer_restraints_config:
 
 ### Van der Waals repulsion
 
-VdW is a conformer term, so it requires a conformer block and ligand opt-in.
+VdW is a conformer term, so it applies to opted-in ligands, with the default settings
+when the conformer block is omitted.
 `vdw.mode` selects which nonbonded contacts contribute:
 
 | mode | contacts |
