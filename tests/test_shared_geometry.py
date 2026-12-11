@@ -122,7 +122,7 @@ def test_builtin_and_custom_geometry_paths_match_numpy():
     )
 
 
-def test_builtin_and_custom_plane_and_rmsd_paths_match_numpy():
+def test_builtin_and_custom_rmsd_paths_match_numpy():
     ops = get_ops("numpy")
     moving = np.array(
         [
@@ -145,12 +145,6 @@ def test_builtin_and_custom_plane_and_rmsd_paths_match_numpy():
     one = np.ones(1)
     idx = np.arange(4).reshape(1, 4)
     atom_mask = np.ones((1, 4))
-
-    plane_builtin = numpy_energy.plane_energy(
-        moving, idx, atom_mask, np.zeros(1), one, one
-    )
-    plane_custom = V.plane(ops, moving) ** 2
-    assert _scalar(plane_builtin) == pytest.approx(_scalar(plane_custom), abs=1e-12)
 
     rmsd_builtin = numpy_energy.rmsd_energy(
         moving,
@@ -187,3 +181,17 @@ def test_custom_penalties_use_shared_type_code_semantics(type_code):
         else V.flat_bottomed2(ops, value, target2)
     )
     np.testing.assert_allclose(common, custom, atol=0.0, rtol=0.0)
+
+
+def test_dihedral_sign_matches_rdkit():
+    from rdkit import Chem
+    from rdkit.Chem import AllChem, rdMolTransforms
+
+    mol = Chem.AddHs(Chem.MolFromSmiles("CCCC"))
+    AllChem.EmbedMolecule(mol, randomSeed=3)
+    conformer = mol.GetConformer()
+    for target in (-120.0, -60.0, 60.0, 120.0):
+        rdMolTransforms.SetDihedralDeg(conformer, 0, 1, 2, 3, target)
+        points = conformer.GetPositions()[:4]
+        value = np.degrees(G.dihedral_points(get_ops("numpy"), *points))
+        assert abs(value - rdMolTransforms.GetDihedralDeg(conformer, 0, 1, 2, 3)) < 1e-6

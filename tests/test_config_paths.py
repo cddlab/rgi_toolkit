@@ -32,9 +32,13 @@ def test_every_section_and_nested_paths(tmp_path, monkeypatch, extension):
                 "harmonic": {"target_angle": 90},
             }
         ],
-        "plane": [{"atom_selection1": "index 0 to 3"}],
+        "dihedral": [
+            {
+                **{f"atom_selection{i + 1}": f"index {i}" for i in range(4)},
+                "harmonic": {"target_dihedral": 180},
+            }
+        ],
         "rmsd": [{"ref_pdb": "ref.pdb", "harmonic": {"target_rmsd": 0}}],
-        "base_pair": [{"residue1": "resid 1", "residue2": "resid 2"}],
         "custom": [
             {
                 "energy": "(distance(A, B) - 2)**2",
@@ -42,13 +46,6 @@ def test_every_section_and_nested_paths(tmp_path, monkeypatch, extension):
             }
         ],
     }
-    for kind in ("dihedral", "improper", "chiral"):
-        entries[kind] = [
-            {
-                **{f"atom_selection{i + 1}": f"index {i}" for i in range(4)},
-                "harmonic": {f"target_{kind}": 180},
-            }
-        ]
     folder = tmp_path / "configs"
     folder.mkdir()
     raw = {}
@@ -67,19 +64,19 @@ def test_every_section_and_nested_paths(tmp_path, monkeypatch, extension):
     assert resolved["rmsd_restraints_config"][0]["ref_pdb"] == str(folder / "ref.pdb")
     parsed = RestraintsConfig.from_dict(reference, base_dir=tmp_path)
     assert parsed.conformer_config == {}
-    assert len(list(parsed.iter_resolvable_data())) == 7
-    assert len(parsed.custom_data) == len(parsed.base_pair_data) == 1
+    assert len(list(parsed.iter_resolvable_data())) == 4
+    assert len(parsed.custom_data) == 1
 
 
 def test_external_resources_and_inline_compatibility(tmp_path):
     raw = {
-        "conformer_restraints_config": {"monomer_library": {"path": "monomers"}},
+        "rmsd_restraints_config": [{"ref_pdb": "reference.pdb"}],
         "custom_restraints_config": [{"refs": {"ref1": {"ref_cif": "target.cif"}}}],
     }
     (tmp_path / "rgi.json").write_text(json.dumps(raw))
     resolved = resolve_restraints_config({"config_path": "rgi.json"}, base_dir=tmp_path)
-    assert resolved["conformer_restraints_config"]["monomer_library"]["path"] == str(
-        tmp_path / "monomers"
+    assert resolved["rmsd_restraints_config"][0]["ref_pdb"] == str(
+        tmp_path / "reference.pdb"
     )
     assert resolved["custom_restraints_config"][0]["refs"]["ref1"]["ref_cif"] == str(
         tmp_path / "target.cif"
@@ -123,7 +120,7 @@ def test_external_public_setup_objective_matches_inline(tmp_path, backend):
     inline.setup(Adapter(), config=config)
     external.setup(Adapter(), config={"config_path": str(tmp_path / "rgi.json")})
     np.testing.assert_array_equal(inline.spec.active_sites, external.spec.active_sites)
-    from tests.test_monlib_esd import _energy_grad
+    from tests.test_reference_esd import _energy_grad
 
     coords = np.array([[0.0, 0.0, 0.0], [3.0, 1.0, 0.0]])
     a, ga = _energy_grad(inline.spec, coords, backend)

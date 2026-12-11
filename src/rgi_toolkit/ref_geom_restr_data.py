@@ -1,4 +1,4 @@
-"""Built-in distance, angle, dihedral, and plane restraints with reference groups.
+"""Built-in distance, angle, and dihedral restraints with references.
 
 Each group keeps the normal ``atom_selectionN`` key. A prediction group contains
 the ordinary atom-selection DSL; a reference group starts with
@@ -9,13 +9,6 @@ These entries compile to ``kind="ref_geom"`` ``CustomSpec`` closures. Prediction
 groups retain the built-in rigid-centroid gradient scaling, while reference
 groups and their fit transforms are fixed with stop-gradient.
 ``move`` applies a static free/pinned mask to prediction groups; references can never move.
-
-``plane`` differs from the other three geoms in two ways. It takes a VARIABLE number of
-groups (1..4, so ``n_groups`` comes from the caller — see ``_GEOM_SPEC``), and it does not
-reduce its groups to centroids: the reference group's atoms define a fixed best-fit plane
-and the measured quantity is the RMS distance of the prediction atoms from that plane (the
-closure's ``plane`` branch). Without a reference, a plane restraint is an ordinary array
-term instead — ``plane_restr_data.PlaneRestraintData``.
 """
 
 from __future__ import annotations
@@ -45,17 +38,10 @@ from rgi_toolkit.spec import DIST_TYPE_CODES
 logger = logging.getLogger(__name__)
 
 _GEOM_SPEC = {
-    "chiral": (4, "target_chiral"),
     "distance": (2, "target_distance"),
     "angle": (3, "target_angle"),
     "dihedral": (4, "target_dihedral"),
-    "improper": (4, "target_improper"),
-    # Plane group counts vary; the caller must resolve n_groups to an int.
-    "plane": (None, "target_plane"),
 }
-
-# A plane needs >= 3 atoms to define a normal at all.
-_MIN_PLANE_REF_ATOMS = 3
 
 
 def is_ref_anchored(entry: dict) -> bool:
@@ -77,19 +63,13 @@ def is_ref_anchored(entry: dict) -> bool:
 
 
 class RefGeomData:
-    """One distance, angle, or dihedral entry containing reference groups."""
+    """One built-in geometry entry containing reference groups."""
 
-    def __init__(self, geom: str, n_groups: int | None = None) -> None:
+    def __init__(self, geom: str) -> None:
         if geom not in _GEOM_SPEC:
             raise ValueError(f"ref_geom: unknown geom {geom!r}")
         self.geom = geom
-        default_groups, self._base = _GEOM_SPEC[geom]
-        if default_groups is None and n_groups is None:
-            raise ValueError(
-                f"ref_geom: geom {geom!r} takes a variable number of groups, so "
-                "n_groups must be given by the caller"
-            )
-        self.n_groups = default_groups if n_groups is None else int(n_groups)
+        self.n_groups, self._base = _GEOM_SPEC[geom]
         self.name = f"ref_{geom}"
         self.run_restr = False
         self.weight = 1.0
@@ -124,7 +104,7 @@ class RefGeomData:
         }
         if self.geom == "distance":
             keys.add("calc_method")
-        elif self.geom in ("angle", "dihedral", "improper"):
+        else:
             keys.add("unit")
         for i in range(1, self.n_groups + 1):
             keys.add(f"atom_selection{i}")
@@ -132,8 +112,6 @@ class RefGeomData:
 
     def set_config(self, config: dict) -> None:
         label = f"{self.geom}_restraints_config entry"
-        if self.geom == "chiral" and "unit" in config:
-            raise ValueError(f"{label}: targets are in Angstrom cubed; omit 'unit'")
         warn_unknown_keys(config, self._known_keys(), label, logger)
         if (
             self.geom == "distance"
@@ -199,7 +177,7 @@ class RefGeomData:
         )
 
         apply_window_params(self, config, label)
-        if self.geom in ("distance", "plane", "chiral"):
+        if self.geom == "distance":
             conv = float
         else:
             unit = str(config.get("unit", "degrees")).strip().lower()
@@ -210,14 +188,10 @@ class RefGeomData:
             config, self._base, conv
         )
         if self.geom_type is None:
-            # Only planes have an implicit target: zero out-of-plane RMS.
-            if self.geom == "plane":
-                self.geom_type, self.target1, self.target2 = "harmonic", 0.0, 0.0
-            else:
-                raise ValueError(
-                    f"{label}: needs a restraint-type block (harmonic / flat-bottomed / "
-                    f"flat-bottomed1 / flat-bottomed2) with {self._base}(1/2)"
-                )
+            raise ValueError(
+                f"{label}: needs a restraint-type block (harmonic / flat-bottomed / "
+                f"flat-bottomed1 / flat-bottomed2) with {self._base}(1/2)"
+            )
         self.run_restr = True
 
     def resolve_sites(self, adapter: FrameworkAdapter) -> None:
@@ -273,17 +247,6 @@ class RefGeomData:
                     selection,
                     f"{self.name} reference group {ref_name}",
                     self.ref_defs[ref_name]["ref_path"],
-                )
-            # Reference planes need at least three anchors to define a normal;
-            # centroid-based geometries allow smaller groups.
-            if (
-                self.geom == "plane"
-                and len(self._ref_group_coords[key]) < _MIN_PLANE_REF_ATOMS
-            ):
-                raise ValueError(
-                    f"{self.name}: reference group {ref_name!r} selected only "
-                    f"{len(self._ref_group_coords[key])} atom(s); a best-fit plane needs "
-                    f"at least {_MIN_PLANE_REF_ATOMS} ({selection!r})"
                 )
 
         self._fits = {}

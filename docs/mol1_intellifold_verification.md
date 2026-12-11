@@ -9,7 +9,7 @@ checks with one seed and one sample per condition, not an accuracy benchmark.
 |---|---|
 | RGI-toolkit | `c08766fdd668d95bbeed85e046d7ed3ea78dfeab` |
 | Mol-1 | `d4b6de899d4102b2b5fd536f3581deafb0cb06b9` |
-| IntelliFold v2 | `74f3132d8b588455ff5739852994ed7997d2ad32` |
+| IntelliFold | `74f3132d8b588455ff5739852994ed7997d2ad32` |
 | bench-rgi fixtures/configuration | `70dd0a722b1f450d553c5b83883a33942bc3bdd3` |
 
 IntelliFold subsequently received a serialization fix in `5eaae93`: identical
@@ -38,7 +38,7 @@ registered one distance restraint. CG used `max_iter: 100` and
 | Predictor | No restraint (A) | Target 25 A | Target 35 A |
 |---|---:|---:|---:|
 | Mol-1 | 24.900717 | 25.000793 | 34.997422 |
-| IntelliFold v2 | 25.225381 | 25.002289 | 34.998089 |
+| IntelliFold | 25.225381 | 25.002289 | 34.998089 |
 
 Distances were measured independently from the written CIF coordinates.
 Each predictor processed the three different configurations in one process.
@@ -67,7 +67,7 @@ ligand-background VdW interactions against 667 protein atoms.
 | Predictor | Source chirality matches OFF / ON | Source E/Z matches OFF / ON | Ligand ON/OFF aligned RMSD (A) |
 |---|---|---|---:|
 | Mol-1 | 0/1 -> 1/1 | 1/2 -> 2/2 | 3.868602 |
-| IntelliFold v2 | 0/1 -> 1/1 | 1/2 -> 2/2 | 0.680232 |
+| IntelliFold | 0/1 -> 1/1 | 1/2 -> 2/2 | 0.680232 |
 
 Stereo was assigned independently from the written ligand coordinates and
 compared with the source SMILES. A mismatch includes an unassigned center.
@@ -112,5 +112,5 @@ these generated artifacts are outside the source repositories.
 | Ligand-case A3M | `6610b711d244bf4b8eb0024a4fb4cc34cb72a1b48a8246731fc5dec1d7ece583` |
 | Ligand-case source SDF | `e27b5648dc8c82a1186c3defa29f3a092491c691beacd0739f5cb2808da6a187` |
 | Mol-1 base weights | `d5b83a86884aa6870565b1a249e8f13c232dfc6dfa311089ab0c7868212b6bd6` |
-| IntelliFold v2 JAX weights | `16ae6c2002989a3eb3fae60714f2802fc336f6b1fdfb1a90a74a91745cdcdef2` |
+| IntelliFold 2 JAX weights | `16ae6c2002989a3eb3fae60714f2802fc336f6b1fdfb1a90a74a91745cdcdef2` |
 | IntelliFold Fourier weights | `4453bf29ac0a0f921a67a15155d0dd61e3f7214ec124d6deb91ce935d6a93201` |

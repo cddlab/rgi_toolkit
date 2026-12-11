@@ -19,7 +19,8 @@ always construct `CombinedRestraints()` directly.
 
 ## `setup(adapter, nbatch=1, config=None)`
 - `config=`: pass the tool's `restraints_config` dict; setup calls `set_config`
-  internally, folding the old `set_config` + `setup` into one call.
+  internally, folding the old `set_config` + `setup` into one call. `None` keeps the
+  defaults, so a ligand opt-in alone still builds the default conformer terms.
 - It resolves distance selections via `adapter.iter_atoms`, builds the conformer
   spec via `adapter.iter_ligand_confs` + the featurizer. The backend is **inferred
   from invocation** (`get_minimizer()` → jax for a JAX tool; `minimize(coords)` →
@@ -36,8 +37,9 @@ always construct `CombinedRestraints()` directly.
 
 ## `finalize(coords, step)`
 - Runs only when `verbose`. Logs the per-term energy
-  `bond=.. angle=.. chiral=.. plane=.. cistrans=.. torsion=.. vdw=.. distance=.. rmsd=..
-  group_angle=.. group_dihedral=.. total=..`, so you can see how
+  `bond=.. angle=.. chiral=.. cistrans=.. vdw=.. distance=.. rmsd=..
+  group_angle=.. group_dihedral=.. <custom>=.. total=..`,
+  so you can see how
   well each restraint type is satisfied in the final structure. The sum equals
   the total restraint energy (checked against `total_energy`).
 
@@ -46,6 +48,23 @@ Returns a pure `(coords, sigma) -> coords` closure with no Python side effects,
 safe to call inside `lax.scan` / `hk.scan`. Build the spec outside the scan (it
 is numpy work done at build time), grab the closure once, then call it per step
 inside the compiled loop.
+
+## Gate: start RGI only when it has work
+Start RGI when the input has a `restraints_config` **or** a ligand opted into conformer
+restraints; a ligand opt-in alone receives the `{}` conformer defaults. Test the ligand
+opt-in with the tool's own molecule-type field on data already in hand, before
+building the adapter, and ignore polymer opt-ins. Drop an inactive instance so the loop
+never calls `minimize`. Inputs with neither keep the untouched upstream path.
+
+```python
+rc = record.restraints_config                           # may be None
+if rc is not None or any_ligand_conformer_optin(feats):  # tool-local, cheap
+    from rgi_toolkit.combined import CombinedRestraints
+    restr = CombinedRestraints()
+    restr.setup(ToolAdapter(feats), nbatch=multiplicity, config=rc)
+    if not restr.is_active():
+        restr = None
+```
 
 ## PyTorch hook (boltz / protenix): where in the loop
 Right after the network's denoised prediction, before the Euler/integrator step:
@@ -123,26 +142,13 @@ restraints_config:
       harmonic: {target_dihedral: 180.0}   # periodicity-safe; or flat-bottomed
       #   {target_dihedral1, target_dihedral2} (cannot straddle +-180) | flat-bottomed1 | flat-bottomed2
       # move: 1,4                           # DEFAULT: ends (1,4) free, axis (2,3) pinned. or 'all' | index | list
-  plane_restraints_config:        # best-fit-plane flatness of a SELECTED group, ANGSTROM
-    - atom_selection1: "chain A and resid 5 and not backbone"
-      # atom_selection2..4: further groups POOLED INTO THE SAME plane (= "keep these coplanar")
-      # type block OPTIONAL (omitted -> harmonic {target_plane: 0}); or
-      #   flat-bottomed2 {target_plane2} = tolerance | flat-bottomed {target_plane1, target_plane2}
-      #   | flat-bottomed1 {target_plane1}
-      # move: 1                   # DEFAULT: every group free (a plane has no anchor to pin)
-      # weight / start_sigma / stop_sigma: optional. Plane RMS and centroid terms retain
-      #   ordinary mean derivatives. Weight balances this energy against other terms.
-      # 'refN and <selection>' on one group -> the plane comes from the REFERENCE and is held
-      #   fixed, pulling the prediction group onto it (routed through the ref_geom closure).
   conformer_restraints_config:
     # start_sigma:  optional; one value for ALL conformer terms (omitted -> every step)
     bond:     {weight: 1.0}
     angle:    {weight: 1.0}
     chiral:   {weight: 1.0}
     cistrans: {weight: 1.0}                          # cis/trans (E/Z): holds acyclic, non-aromatic double bonds at their reference torsion. ON by default; weight<=0 disables. optional slack (radians).
-    torsion: {weight: 0.0}                           # chi/omega/sp2; OFF by default. Set weight 1 to enable; optional slack (radians).
-    plane: {weight: 1.0}                              # best-fit-plane flatness of whole planar groups (out-of-plane RMS deviation ~0). OFF by default (weight 0); fires on aromatic/conjugated rings AND non-ring sp2 groups (carbonyl/amide/ester/carboxyl/trisubstituted), membership confirmed by reference-conformer coplanarity. optional slack (Angstrom).
-    vdw:      {weight: 1.0}                          # mode defaults to "both" (intramolecular + intermolecular: vs fixed background AND other restrained ligands); runs on torch AND jax
+    vdw:      {weight: 1.0}                          # mode defaults to "intermolecular" (vs fixed background AND other restrained ligands); "both" adds intramolecular; runs on torch AND jax
   rmsd_restraints_config:           # Kabsch-superposed RMSD of a group toward a reference PDB
     - ref_pdb: "ref.pdb"            # required, OR ref_cif: "ref.cif" (mmCIF, mutually exclusive);
       #                               coords parsed via gemmi (read_pdb_atoms / read_cif_atoms); the
@@ -158,15 +164,6 @@ restraints_config:
       #   re-idealises geometry the restraint held distorted (e.g. a broken peptide bond at a free tail)
       # atom_selection_{target,ref}_{fit,calc}: independently pick superposition vs measured atoms
       #   (a `backbone` / `name CA` fit superposes on main chain only). All omitted -> whole structure.
-  base_pair_restraints_config:      # nucleic-acid Watson-Crick base pairs — a config-time MACRO
-    - residue1: "chain A and resid 5"    # each selector must match EXACTLY one nucleotide;
-      residue2: "chain B and resid 12"   #   expands to one distance per WC H-bond + (opt.) 1 coplanarity plane
-      # pair: GC          # optional: override auto-detect (needed if resname absent, or a G-U wobble)
-      # coplanar: true    # add the inter-base coplanarity plane (default true)
-      # target: [2.7, 3.1]  # H-bond distance window -> flat-bottomed (default); scalar -> harmonic (A)
-      # weight: 1.0       # scale of the H-bonds AND the coplanarity plane
-      # move: both        # both / 1 / 2 — 1 docks residue1 onto a fixed residue2
-      # start_sigma / stop_sigma (or start_step / stop_step): gate the H-bond distances
   custom_restraints_config:         # define your OWN restraint (not a built-in) — see docs/config.md
     - energy: "(distance(A,B) - distance(C,D))**2"   # a math formula (expression DSL) over...
       selections: {A: "...", B: "...", C: "...", D: "..."}   # ...named atom selections

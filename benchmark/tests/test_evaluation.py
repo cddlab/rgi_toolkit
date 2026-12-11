@@ -8,9 +8,9 @@ import pytest
 from rdkit import Chem
 from test_workflow import write_cif
 
-from clashes import intermolecular, intramolecular
+from clashes import intermolecular, intramolecular, protein_mol
 from common import write_json
-from confidence import plddt, ptm
+from confidence import legacy_confidence, plddt, ptm
 from evaluate import evaluate, summarize
 from manuscript import export, source_tables
 from quality import molprobity, parse_molprobity, parse_usalign, settings, tm_scores
@@ -101,9 +101,10 @@ def test_external_commands_bound_time_use_reference_first_and_isolate_phenix(
         prediction, [{"file": reference}, {"file": reference}], config
     )
     assert result == {"tmscore_1": 1, "tmscore_2": 1}
-    result, _, retry = molprobity(prediction, config)
+    result, _, retry, reset = molprobity(prediction, config)
     assert result["molprobity_score"] == 3.33
     assert retry == 80.8
+    assert reset is False
     assert not Path(calls[-1][1]["cwd"]).exists()
 
     def timeout(*args, **kwargs):
@@ -133,11 +134,15 @@ def test_external_commands_bound_time_use_reference_first_and_isolate_phenix(
             "summary_confidences.json",
         ),
         ("chai-lab_restr", "pred.model_idx_0.cif", "scores.model_idx_0.npz"),
-        ("openfold-3_restr", "seed_0/toy_model.cif", "toy_confidences_aggregated.json"),
+        (
+            "openfold-3_restr",
+            "toy/seed_0/toy_seed_0_sample_1_model.cif",
+            "toy_seed_0_sample_1_confidences_aggregated.json",
+        ),
         ("esm_restr", "model.cif", "model.confidence.json"),
     ],
 )
-def test_confidence_requires_the_exact_paired_prediction(
+def test_legacy_confidence_requires_the_exact_paired_prediction(
     tmp_path, model, raw_path, sidecar
 ):
     raw = tmp_path / "raw" / raw_path
@@ -150,14 +155,14 @@ def test_confidence_requires_the_exact_paired_prediction(
         np.savez(confidence, ptm=np.array([0.75]))
     else:
         confidence.write_text(json.dumps({"ptm": 0.75}))
-    assert ptm(tmp_path, model) == {"ptm": 0.75}
+    assert ptm(legacy_confidence(tmp_path, model), model) == {"ptm": 0.75}
     prediction.write_text("different coordinates")
-    with pytest.raises(ValueError, match="differs"):
-        ptm(tmp_path, model)
+    with pytest.raises(ValueError, match="matching"):
+        legacy_confidence(tmp_path, model)
     prediction.write_bytes(raw.read_bytes())
     confidence.unlink()
     with pytest.raises(ValueError, match="Missing paired"):
-        ptm(tmp_path, model)
+        legacy_confidence(tmp_path, model)
 
 
 def test_plddt_is_an_atom_mean_and_missing_values_are_errors(tmp_path):
@@ -167,6 +172,11 @@ def test_plddt_is_an_atom_mean_and_missing_values_are_errors(tmp_path):
     path.write_text("data_conf\nloop_\n_atom_site.B_iso_or_equiv\n?\n")
     with pytest.raises(ValueError, match="missing"):
         plddt(path)
+    path.write_text("data_conf\nloop_\n_atom_site.B_iso_or_equiv\n0.8\n0.9\n")
+    assert plddt(path, "rosettafold3")["plddt"] == pytest.approx(85)
+    path.write_text("data_conf\nloop_\n_atom_site.B_iso_or_equiv\n80\n90\n")
+    with pytest.raises(ValueError, match="within"):
+        plddt(path, "rosettafold3")
 
 
 def ligand(terminal):
@@ -261,6 +271,7 @@ def test_partial_evaluation_generates_figures_and_portable_manuscript_tables(
     )
     monkeypatch.setattr("evaluate.plddt", lambda *args: {"plddt": 95})
     monkeypatch.setattr("evaluate.ptm", lambda *args: {"ptm": 0.8})
+    monkeypatch.setattr("evaluate.legacy_confidence", lambda *args: None)
     monkeypatch.setattr(
         "evaluate.tm_scores",
         lambda *args: ({"tmscore_1": 0.8, "tmscore_2": 0.9}, "TM log"),
@@ -277,11 +288,11 @@ def test_partial_evaluation_generates_figures_and_portable_manuscript_tables(
     assert row["status"] == "partial"
     assert row["ptm"] == "0.8" and row["molprobity_score"] == ""
     assert "MolProbity unavailable" in row["molprobity_error"]
-    assert (root / "report/figures/openfold-3_restr-states.pdf").is_file()
+    assert (root / "report/figures/openfold-3-states.pdf").is_file()
     assert (root / "report/figures/target-vs-achieved.png").is_file()
     output = export(root, tmp_path / "manuscript")
-    converted = read_rows(output / "source_data/distance/openfold-3_restr_rgi.csv")[0]
-    assert converted["method"] == "openfold-3_restr"
+    converted = read_rows(output / "source_data/distance/openfold-3_rgi.csv")[0]
+    assert converted["method"] == "openfold-3"
     assert converted["target_distance"] == "2"
     assert converted["tmscore_2"] == "0.9"
     assert str(tmp_path) not in (output / "manifest.json").read_text()
@@ -306,3 +317,27 @@ def test_conformer_manuscript_boolean_conversion_keeps_missing_values():
     assert row["match"] == 1
     assert row["ez_match"] is None
     assert row["clash_ok"] == 0
+
+
+def test_rmsd_correspondence_allows_the_qbp_point_substitution():
+    from metrics import corresponding
+
+    residues = [SimpleNamespace(res_name=name) for name in ["ALA", "LYS"] * 110]
+    substituted = list(residues)
+    substituted[18] = SimpleNamespace(res_name="LEU")
+    shifted = residues[1:] + residues[:1]
+    assert corresponding(residues, substituted)
+    assert not corresponding(residues, shifted)
+    assert not corresponding(residues, residues[:-1])
+
+
+def test_protein_mol_drops_the_predicted_ligand_chain(tmp_path):
+    path = tmp_path / "complex.cif"
+    write_cif(
+        path,
+        [("CA", "C", "A", 1, "ALA", (0, 0, 0)), ("C1", "C", "B", 1, "LIG", (5, 0, 0))],
+    )
+    mol = protein_mol(path)
+    assert [
+        atom.GetPDBResidueInfo().GetResidueName().strip() for atom in mol.GetAtoms()
+    ] == ["ALA"]

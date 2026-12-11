@@ -212,6 +212,13 @@ class ESMFold2Adapter:
         uid[:n] = self._ref_space_uid[:n]
         return uid
 
+    def has_ligand_conformer_optin(self) -> bool:
+        opted = [asym for asym, flag in self._asym_to_conf_restraints.items() if flag]
+        if not opted:
+            return False
+        ligand_asyms = self._asym[self._mol_type == _MOL_TYPE_NONPOLYMER]
+        return bool(np.isin(ligand_asyms, opted).any())
+
     def iter_ligand_confs(self) -> Iterator[LigandConf]:
         a2t = self._atom_to_token
         lig_atoms = [

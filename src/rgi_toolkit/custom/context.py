@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from rgi_toolkit._config_util import removed_feature_error
 from rgi_toolkit.custom import vocabulary as V
 
 MATH_CALLS = (
@@ -103,26 +104,8 @@ class RestraintContext:
             self._coords_of(d),
         )
 
-    def improper(self, a, b, c, d):
-        return V.improper(
-            self._ops,
-            self._coords_of(a),
-            self._coords_of(b),
-            self._coords_of(c),
-            self._coords_of(d),
-        )
-
     def centroid(self, a):
         return V.centroid(self._ops, self._coords_of(a))
-
-    def chiral(self, a, b, c, d):
-        return V.chiral(
-            self._ops,
-            self._coords_of(a),
-            self._coords_of(b),
-            self._coords_of(c),
-            self._coords_of(d),
-        )
 
     def rg(self, a):
         return V.rg(self._ops, self._coords_of(a))
@@ -134,14 +117,13 @@ class RestraintContext:
         return V.kabsch(self._ops, self._coords_of(a), self._coords_of(b))
 
     def plane(self, a, b=None):
-        """Out-of-plane RMS deviation of ``a`` — from its own best-fit plane, or from the
-        plane fitted to ``b``. Both go through ``_coords_of``, so a reference-backed
-        selection (``refN and ...``) and ``move`` pinning work with no extra handling."""
-        return V.plane(
-            self._ops,
-            self._coords_of(a),
-            None if b is None else self._coords_of(b),
-        )
+        raise removed_feature_error("plane()")
+
+    def improper(self, a, b, c, d):
+        raise removed_feature_error("improper()")
+
+    def chiral(self, a, b, c, d):
+        raise removed_feature_error("chiral()")
 
     def rmsd(self, a, b):
         """Kabsch RMSD from prediction selection ``a`` to ref selection ``b``."""
@@ -248,16 +230,8 @@ class ResolveContext:
         self._block_of(a), self._block_of(b), self._block_of(c), self._block_of(d)
         return 1.0
 
-    def improper(self, a, b, c, d):
-        self._block_of(a), self._block_of(b), self._block_of(c), self._block_of(d)
-        return 1.0
-
     def centroid(self, a):
         return np.mean(self._block_of(a), axis=-2)
-
-    def chiral(self, a, b, c, d):
-        self._block_of(a), self._block_of(b), self._block_of(c), self._block_of(d)
-        return 1.0
 
     def rg(self, a):
         self._block_of(a)
@@ -273,10 +247,13 @@ class ResolveContext:
         return np.array([[1.0, 1.0, 1.0], [2.0, 2.0, 2.0]])
 
     def plane(self, a, b=None):
-        self._block_of(a)
-        if b is not None:
-            self._block_of(b)
-        return 1.0
+        raise removed_feature_error("plane()")
+
+    def improper(self, a, b, c, d):
+        raise removed_feature_error("improper()")
+
+    def chiral(self, a, b, c, d):
+        raise removed_feature_error("chiral()")
 
     def rmsd(self, a, b):
         if not isinstance(a, str) or not isinstance(b, str):

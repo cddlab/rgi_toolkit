@@ -32,8 +32,13 @@ GEOMETRY_COLUMNS = {
     "iclash_ok": "iclash_ok",
     "iclash_rel": "iclash_rel",
     "iclash_vdw_rel": "iclash_vdw_rel",
+    "ligand_rmsd_lt2": "ligand_pose_rmsd_lt2",
+    "pb_valid": "pb_valid",
+    "pb_valid_rmsd_lt2": "pb_valid_rmsd_lt2",
 }
 QUALITY_COLUMNS = (
+    "seconds",
+    "peak_gpu_memory_mib",
     "plddt",
     "ptm",
     "molprobity_score",
@@ -56,6 +61,7 @@ def source_tables(rows, benchmark):
             "arm": arm,
             "system_id": row["system"],
             "seed": row["seed"],
+            "sample": row.get("sample", "0"),
             "status": row["status"],
         }
         if benchmark == "conformer":
@@ -120,7 +126,7 @@ def export(runs, output):
     manifest = {
         "schema": 1,
         "protocols": {},
-        "model_identifiers": "RGI-enabled checkout names",
+        "model_identifiers": "Model variant identifiers",
     }
     for run, name in zip(runs, names, strict=True):
         destination = output / "source_data" / name
@@ -132,6 +138,8 @@ def export(runs, output):
             "evaluation.json",
         ):
             shutil.copyfile(run / filename, destination / filename)
+        if (run / "entries.csv").is_file():
+            shutil.copyfile(run / "entries.csv", destination / "entries.csv")
         for filename, rows in source_tables(
             read_rows(run / "results.csv"), name
         ).items():

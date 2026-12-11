@@ -19,8 +19,22 @@ from rgi_toolkit.atom_context import candidate_dict
 from rgi_toolkit.selection import AtomSelector
 
 from common import coordinates
+from variants import model_id
 
 EZ_METHOD = "rdkit-3d-cip-v1"
+# The QBP construct differs from the 1GGG/1WDN crystal sequence at one site.
+MIN_REFERENCE_IDENTITY = 0.95
+
+
+def corresponding(pred_atoms, reference_atoms):
+    """Whether two CA lists pair residue by residue up to point substitutions."""
+    if len(pred_atoms) != len(reference_atoms) or not pred_atoms:
+        return False
+    same = sum(
+        a.res_name == b.res_name
+        for a, b in zip(pred_atoms, reference_atoms, strict=True)
+    )
+    return same / len(pred_atoms) >= MIN_REFERENCE_IDENTITY
 
 
 def selected(atoms, xyz, selection):
@@ -93,9 +107,7 @@ def state_metrics(atoms, xyz, job, config, folder):
         ref, reference_atoms = selected(
             ref_atoms, ref_xyz, entry["atom_selection_ref_calc"]
         )
-        if len(pred) != 220 or [a.res_name for a in pred_atoms] != [
-            a.res_name for a in reference_atoms
-        ]:
+        if len(pred) != 220 or not corresponding(pred_atoms, reference_atoms):
             raise ValueError(
                 "RMSD protocol requires the same 220 corresponding CA atoms"
             )
@@ -107,9 +119,12 @@ def state_metrics(atoms, xyz, job, config, folder):
 
 
 def ligand_names(mol, model):
+    model = model_id(model)
+    if model == "bioemu2":
+        raise ValueError("BioEmu2 ligand names are recorded by the predictor run")
     expanded = Chem.AddHs(mol)
     symbols = [atom.GetSymbol().upper() for atom in expanded.GetAtoms()]
-    if model in {"boltz_restr", "esm_restr"}:
+    if model in {"boltz2", "boltz1", "esmfold2"}:
         ranks = list(Chem.CanonicalRankAtoms(expanded))
         names = [
             f"{symbol}{rank + 1}" for symbol, rank in zip(symbols, ranks, strict=True)
@@ -120,13 +135,14 @@ def ligand_names(mol, model):
                 counts[symbols[i]] += 1
                 names[i] = f"{symbols[i]}{counts[symbols[i]]}"
     else:
+        first = 0 if model == "rosettafold3" else 1
         counts = Counter()
         names = []
         for symbol in symbols:
+            names.append(f"{symbol}{counts[symbol] + first}")
             counts[symbol] += 1
-            names.append(f"{symbol}{counts[symbol]}")
     names = names[: mol.GetNumAtoms()]
-    if model == "chai-lab_restr":
+    if model == "chai-1":
         names = [f"{name}_1" for name in names]
     return names
 
@@ -187,11 +203,15 @@ def benchmark_ez(mol, labels):
     return result
 
 
-def predicted_ligand(atoms, xyz, job):
+def predicted_ligand(atoms, xyz, job, names=None):
     mol = Chem.MolFromSmiles(job["smiles"])
     ligand = [(a, p) for a, p in zip(atoms, xyz, strict=True) if a.chain == "B"]
     by_name = {a.name.upper(): (a, p) for a, p in ligand}
-    names = ligand_names(mol, job["model"])
+    if names is None:
+        names = ligand_names(mol, job["model"])
+    names = [name.upper() for name in names]
+    if len(names) != mol.GetNumAtoms():
+        raise ValueError("Ligand atom-name list differs from the SMILES atom count")
     if len(by_name) != len(ligand) or set(by_name) != set(names):
         raise ValueError(
             "Ligand atom names differ from the model's SMILES naming scheme"
@@ -209,8 +229,8 @@ def predicted_ligand(atoms, xyz, job):
     return mol
 
 
-def conformer_metrics(atoms, xyz, job, folder):
-    mol = predicted_ligand(atoms, xyz, job)
+def conformer_metrics(atoms, xyz, job, folder, names=None):
+    mol = predicted_ligand(atoms, xyz, job, names)
     pred = np.asarray(mol.GetConformer().GetPositions())
     ref_mol, ref = ideal(Chem.MolToSmiles(mol))
     match = ref_mol.GetSubstructMatch(mol, useChirality=True)

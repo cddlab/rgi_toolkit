@@ -1,7 +1,7 @@
 """RDKit elemental VdW radii and sparse covalent topology for all paths.
 
 The unscaled contact is the sum of the two elemental radii, as in v0.1.0-a.
-Source graphs and optional dictionaries supply topology, never radius overrides.
+Source graphs and residue templates supply topology, never radius overrides.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from rdkit import Chem
 
 from rgi_toolkit._config_util import VDW_MODE_DEFAULT, conformer_use_esd
 from rgi_toolkit._moltype import polymer_type
-from rgi_toolkit._polymer_torsions import atom_name, standard_residue
+from rgi_toolkit._residue_templates import atom_name, standard_residue
 
 logger = logging.getLogger(__name__)
 
@@ -195,13 +195,10 @@ def build_chemistry(
     records=(),
     config=None,
     reference_uids=None,
-    library=None,
     bonds=(),
     planes=(),
 ):
     """Build elemental contacts and topology for moving and background atoms."""
-    from rgi_toolkit import monlib_geom
-
     use_esd = conformer_use_esd(config)
     if elements is None:
         n = max((int(g) + 1 for lc in ligands for g in lc.global_indices), default=0)
@@ -223,7 +220,6 @@ def build_chemistry(
             molecules[record.index] = meta["order"]
         if meta["mol_type"] in ("protein", "rna", "dna"):
             chain_groups.setdefault((meta["chain"], meta["mol_type"]), []).append(meta)
-    connections = []
     for group in chain_groups.values():
         group.sort(key=lambda m: m["order"])
         molecule = group[0]["order"]
@@ -242,7 +238,6 @@ def build_chemistry(
                 atom_types.update(inferred)
                 _add_graph(mol, mapping, all_bonds, all_planes)
         for previous, current in zip(group, group[1:]):
-            connections.append((previous, current))
             name1, name2 = (
                 ("C", "N") if current["mol_type"] == "protein" else ("O3'", "P")
             )
@@ -261,37 +256,6 @@ def build_chemistry(
         _add_graph(mol, mapping, all_bonds, all_planes)
         if mapping:
             molecules[list(mapping.values())] = min(mapping.values())
-    lib_config = monlib_geom.parse_config(config)
-    if lib_config is not None and metas:
-        path, _ = lib_config
-        names = {m["resname"] for m in metas if m["resname"]}
-        if library is None or not all(library.covers(n) for n in names):
-            library = monlib_geom.MonomerLibrary.load(
-                library.path if library is not None else path, names
-            )
-        topology = monlib_geom.collect(
-            library, metas, "fallback", connections, enabled=set()
-        )
-        covered_groups = [
-            set(m["names"].values()) for m in metas if library.covers(m["resname"])
-        ]
-        group_index = {g: i for i, group in enumerate(covered_groups) for g in group}
-        all_bonds = {
-            p
-            for p in all_bonds
-            if not (p[0] in group_index and group_index.get(p[1]) == group_index[p[0]])
-        }
-        all_bonds.update(topology.bond_pairs)
-        all_planes = {
-            p
-            for p in all_planes
-            if not (
-                p
-                and p[0] in group_index
-                and all(group_index.get(g) == group_index[p[0]] for g in p)
-            )
-        }
-        all_planes.update(topology.plane_groups)
     planes_by_atom = {}
     for index, group in enumerate(sorted(all_planes)):
         for g in group:

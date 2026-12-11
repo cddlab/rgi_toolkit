@@ -3,7 +3,7 @@
 [Documentation index](README.md)
 
 Every RGI tool is driven by one `restraints_config` dict: a YAML/JSON block
-for Boltz, Protenix, Chai, AlphaFold3, OpenFold3, OpenDDE, RF3, and BioEmu2, or a Python
+for Boltz, Protenix, Chai, AlphaFold3, OpenFold3, OpenDDE, RoseTTAFold3, and BioEmu2, or a Python
 dict for ESMFold2. See each tool's guide for where to place it.
 This page covers built-in geometry, conformer and RMSD restraints, and custom
 expressions or Python functions,
@@ -14,28 +14,25 @@ Omitted keys fall back to their documented defaults. Unknown top-level keys and 
 keys raise an error. Unknown keys inside individual restraint entries are logged and ignored, so
 check their spelling against this page. Source of truth:
 `src/rgi_toolkit/{config,distance_restr_data,group_geom_restr_data,ref_geom_restr_data,ref_config,featurizer,rmsd_restr_data,pdb_ref,_align,selection}.py`.
-Standalone planes use `plane_restr_data.py`; polymer targets use `polymer.py`,
-`monlib_geom.py`, and `_polymer_torsions.py`. Custom geometry is defined in
-`custom/vocabulary.py`.
+Custom geometry is defined in `custom/vocabulary.py`.
 
 ## Quick navigation
 
 - [Config shape](#shape) and [top-level keys](#top-level-keys)
+- [External configuration files](#external-configuration-files) (`config_path`)
 - [Computational cost](#computational-cost-current-implementation)
 - [Activation windows](#sigma-gating-start_sigma--stop_sigma)
 - [Atom-selection DSL](#atom-selection-dsl) and [penalty shapes](#penalty-shapes-shared)
 - [Distance](#distance_restraints_config-list), [group angle](#angle_restraints_config-list),
   and [group dihedral](#dihedral_restraints_config-list)
-- [Group improper](#improper_restraints_config-list), [group chirality](#chiral_restraints_config-list),
-  and [standalone planes](#plane_restraints_config-list)
 - [Conformer geometry and VdW](#conformer_restraints_config-single-dict)
 - [Ligand force-field selection](#ligand-force-field-selection)
-- [Conformer planes and torsions](#plane-and-torsion-terms),
-  [polymer dictionary targets](#polymer-targets-and-monomer_library),
+- [ESD normalization](#esd-normalization-use_esd),
   and [VdW modes](#van-der-waals-repulsion)
 - [RMSD](#rmsd_restraints_config-list)
 - [Custom restraints](#custom_restraints_config-list)
 - [Python custom restraints](#python-functions-and-registration)
+- [Features not included in v1.0.0](#features-not-included-in-v100)
 
 ## Shape
 
@@ -53,10 +50,7 @@ restraints_config:
   distance_restraints_config: [ ... ]   # list
   angle_restraints_config:    [ ... ]   # list  (group-centroid angle)
   dihedral_restraints_config: [ ... ]   # list  (group-centroid dihedral)
-  improper_restraints_config: [ ... ]   # list  (ordered group-centroid improper)
-  chiral_restraints_config:   [ ... ]   # list  (signed group-centroid volume)
-  plane_restraints_config:    [ ... ]   # list  (selected atoms, not centroids)
-  conformer_restraints_config: { ... }  # single dict (ligand or polymer geometry)
+  conformer_restraints_config: { ... }  # single dict (ligand geometry)
   rmsd_restraints_config:     [ ... ]   # list
   custom_restraints_config:   [ ... ]   # list  (formula or Python function)
 ```
@@ -64,9 +58,8 @@ restraints_config:
 A restraint type is active only if its block is present (and, for conformer terms, the term's
 `weight > 0`).
 
-The documented restraint types are distance, angle, dihedral, improper, chiral,
-plane, conformer, RMSD, and custom energies. Standalone chiral and plane entries
-do not require conformer opt-in. `custom_restraints_config` defines a differentiable
+The documented restraint types are distance, angle, dihedral, reference RMSD, ligand
+conformer, and custom energies. `custom_restraints_config` defines a differentiable
 loss as a mathematical formula or a Python function.
 
 ## Top-level keys
@@ -85,6 +78,12 @@ Torch compiles eligible objective and gradient calculations. Compilation failure
 fall back to eager evaluation. `compile_cpu: false` disables CPU compilation;
 `RGI_DISABLE_COMPILE=1` disables Torch compilation. The first compiled call can
 be slower, while repeated calls reuse compiled artifacts. JAX uses its JIT path.
+On CUDA with PyTorch 2.8 or 2.13, small restraint problems run the whole solver as one
+CUDA graph. Before its first use, a short probe builds such a graph in a child process,
+so that a driver that cannot build it is detected without terminating the prediction;
+the verdict is cached per driver, PyTorch, CUDA and device in
+`$RGI_TOOLKIT_CACHE/cuda_graph_probe.json` (default `~/.cache/rgi_toolkit`). If the
+probe fails, the compiled optimizer is used instead.
 
 Choose one of these three configurations inside `restraints_config`:
 
@@ -133,6 +132,57 @@ Parsing rejects multiple penalty-type blocks on one entry, fractional or boolean
 windows may use infinite bounds but cannot contain NaN or be empty. These checks run
 before any adapter or reference-structure processing.
 
+## External configuration files
+
+`config_path` loads restraint settings from a separate JSON (`.json`) or YAML
+(`.yaml`, `.yml`) file. It can replace the whole `restraints_config` or one whole
+section, such as `distance_restraints_config` or `conformer_restraints_config`.
+The mapping that holds `config_path` must contain no other key; inline settings
+are not merged into the referenced content. A single list entry cannot be
+replaced, so a section file holds the complete section.
+
+| reference | file content |
+| --- | --- |
+| `restraints_config: {config_path: rgi.yaml}` | The `restraints_config` mapping itself, without the predictor input around it |
+| `distance_restraints_config: {config_path: distance.yaml}` | The section value: a list for list sections, a mapping for `conformer_restraints_config` |
+
+Relative paths resolve from the directory of the file that contains the
+reference. A reference written in the predictor input resolves from that input
+file, for example the Boltz YAML, the Protenix/OpenDDE/Mol-1 job JSON, the
+AlphaFold 3/IntelliFold fold-input JSON, the OpenFold-3 query JSON, the BioEmu2
+YAML, the RoseTTAFold3 input, or the Chai sidecar. A Python dictionary, as passed to
+ESMFold2's `ESMFold2InputBuilder().fold(..., restraints_config=...)` or to
+`CombinedRestraints.setup(config=...)`, resolves from the current working
+directory. `~` and environment variables are expanded.
+
+Referenced files may use `config_path` in turn, and a circular reference raises.
+Inside a referenced file, `ref_pdb` and `ref_cif` paths, including those under
+`refs`, are also relative to that file. Inline settings keep their paths
+unchanged. Chai reads its `conformer_restraints` opt-in map after the
+references are expanded.
+
+```yaml
+# input.yaml (Boltz-2)
+restraints_config:
+  verbose: true
+  distance_restraints_config: {config_path: restraints/distance.yaml}
+```
+
+```yaml
+# restraints/distance.yaml
+- atom_selection1: "(resid 5 to 84) or (resid 186 to 224)"
+  atom_selection2: "resid 90 to 180"
+  harmonic: {target_distance: 25.0}
+```
+
+The same files can be used from Python:
+
+```python
+result = ESMFold2InputBuilder().fold(
+    model, spi, restraints_config={"config_path": "configs/rgi.yaml"}
+)
+```
+
 ## Computational cost (current implementation)
 
 The orders below describe the tensors actually evaluated by the current torch/JAX kernels, not
@@ -162,17 +212,13 @@ themselves are shared across the batch.
 | `distance_restraints_config` | `R` entries, padded group width `G` | `O(RG)` | `O(RG)` | Two centroids per entry; the factor 2 is constant. |
 | `angle_restraints_config` | `R` entries, padded group width `G` | `O(RG)` | `O(RG)` | Three group centroids plus one constant-size angle. |
 | `dihedral_restraints_config` | `R` entries, padded group width `G` | `O(RG)` | `O(RG)` | Four group centroids plus one constant-size torsion. |
-| `improper_restraints_config`, `chiral_restraints_config` | `R` entries, padded group width `G` | `O(RG)` | `O(RG)` | Four centroids followed by an ordered torsion or scalar triple product. |
-| `plane_restraints_config` | `R` entries, maximum pooled atom count `G` | `O(RG)` | `O(RG)` | One covariance and 3 x 3 eigendecomposition per plane. |
 | conformer `bond` | `B` bond tuples | `O(B)` | `O(B)` | Each tuple gathers two atoms. |
 | conformer `angle` | `A` angle tuples | `O(A)` | `O(A)` | Each tuple gathers three atoms. |
 | conformer `chiral` | `C` chiral tuples | `O(C)` | `O(C)` | Each tuple gathers four atoms and evaluates one scalar triple product. |
 | conformer `cistrans` | `T` tuples per term | `O(T)` | `O(T)` | Each tuple gathers four atoms. |
-| conformer `torsion` | `T` tuples | `O(T)` | `O(T)` | Four-atom periodic torsions, separate from E/Z tuples. |
-| conformer `plane` | `P` planes, padded atom count `G` | `O(PG)` | `O(PG)` | Whole atom groups and constant-size plane fits. |
 | `rmsd_restraints_config` | `R` entries, maximum padded fit/calc widths `F` / `C` | `O(R(F + C))` | `O(R(F + C))` | One 3 x 3 Kabsch SVD per entry; it is not `O(F^3)` or `O(C^3)`. |
 | built-in `refN and ...` variant | total prediction/reference group atoms `G`, reference-fit atoms `F` | `O(G + F)` per reference access | `O(G + F)` | These entries use a closure. A configured fit recomputes a 3 x 3 Kabsch transform; without a fit the `F` term is absent. |
-| `custom_restraints_config` | `C_expr` = sum of the executed primitive/array costs | `O(C_expr)` | expression-dependent | Centroid geometry, `rg`, `plane`, `kabsch`, and `rmsd` are linear in the selected group sizes; matrix decompositions are 3 x 3. Repeated calls are recomputed, and `where`/conditional expressions evaluate **both** branches. |
+| `custom_restraints_config` | `C_expr` = sum of the executed primitive/array costs | `O(C_expr)` | expression-dependent | Centroid geometry, `rg`, `kabsch`, and `rmsd` are linear in the selected group sizes; matrix decompositions are 3 x 3. Repeated calls are recomputed, and `where`/conditional expressions evaluate **both** branches. |
 
 The table starts after atom selections and reference pairings have been resolved. That one-time
 setup scans the target atom records once per selection (`O(S * N_target)` for `S` selections).
@@ -192,9 +238,9 @@ structure can require `O(LB)` work, without allocating a dense distance matrix.
 Intramolecular ligand pairs are stored explicitly after covalent exclusions;
 their count can grow as `O(L^2)`. Intermolecular pairs between restrained ligands
 are also explicit, with `O(L_i L_j)` pairs for ligands `i` and `j`. Dynamic
-active-active contacts involving restrained polymer atoms use a cell list:
-ordinary-density construction is `O(N log N)` and evaluation is `O(NK)` for
-`N` active atoms, with complete pair sums on overflow.
+active-active contacts between restrained ligand atoms and atoms moved by other
+restraints use a cell list: ordinary-density construction is `O(N log N)` and
+evaluation is `O(NK)` for `N` active atoms, with complete pair sums on overflow.
 
 When every restraint is outside its sigma window, minimization is skipped.
 
@@ -391,7 +437,7 @@ The measured quantity is the dihedral angle $\phi$ of the four centroids $c_1, c
 the axis through $c_2$ and $c_3$ (with $c_k$ the centroid of group $k$),
 
 ```math
-\phi = \mathrm{atan2}\big( (n_1 \times \hat{b}_2)\cdot n_2,\; n_1 \cdot n_2 \big)
+\phi = \mathrm{atan2}\big( (\hat{b}_2 \times n_1)\cdot n_2,\; n_1 \cdot n_2 \big)
 ```
 
 with the bond and normal vectors
@@ -404,7 +450,8 @@ b_1 = c_2 - c_1, \quad b_2 = c_3 - c_2, \quad b_3 = c_4 - c_3
 n_1 = b_1 \times b_2, \quad n_2 = b_2 \times b_3, \quad \hat{b}_2 = b_2 / \lVert b_2 \rVert
 ```
 
-This is the signed `atan2` convention (range $\pm 180^\circ$); it is penalised by
+This is the IUPAC sign convention used by RDKit and PyMOL (range $\pm 180^\circ$); releases before
+v1.0.0 used the opposite sign, so signed targets written for them must be negated. It is penalised by
 $`E = \sum w\,\delta^2(\phi)`$ (see Penalty shapes). The `harmonic` shape is **periodicity-safe**: the
 deviation $\phi - t$ is wrapped to $[-180^\circ, 180^\circ]$ before squaring, so e.g. $+179^\circ$
 and $-179^\circ$ count as a $2^\circ$ difference. The `flat-bottomed` shapes use the raw angle and
@@ -442,166 +489,34 @@ dihedral_restraints_config:
     harmonic: {target_dihedral: 180.0}
 ```
 
-## `improper_restraints_config` (list)
-
-An improper restraint uses four ordered group centroids and the same signed-angle
-calculation as `dihedral_restraints_config`. It has its own configuration and
-`group_improper` energy term. It does not infer a central atom, reorder the groups,
-or fit a plane; use the quartet order appropriate to the intended geometry.
-
-| key | type | default | meaning |
-| --- | --- | --- | --- |
-| `atom_selection1..4` | str | required | Four ordered groups; the angle is about the group 2–3 axis |
-| `unit` | `"degrees"` / `"radians"` | `"degrees"` | Units for the target and bounds |
-| one penalty block | dict | required | `harmonic: {target_improper: ...}` or `flat-bottomed{,1,2}` with `target_improper1` / `target_improper2` |
-| `move` | `"all"` / int / list / comma-separated str | `[1, 4]` | Free groups; groups 2 and 3 are pinned by default |
-| `weight` | float | `1.0` | Multiplier on the squared residual |
-| `start_sigma` / `stop_sigma` | float | `+inf` / `-1` | Per-entry activation window; a step window may be used instead |
-
-Harmonic deviations wrap to `[-pi, pi]`. Flat-bottomed intervals are ordered
-intervals and cannot cross the `-180°` / `+180°` boundary. For example, the
-following ordered peptide quartet is driven toward an improper angle of 180°:
-
-```yaml
-improper_restraints_config:
-  - atom_selection1: "chain A and resid 25 and name CA"
-    atom_selection2: "chain A and resid 25 and name C"
-    atom_selection3: "chain A and resid 25 and name O"
-    atom_selection4: "chain A and resid 26 and name N"
-    harmonic: {target_improper: 180.0}
-    move: all
-```
-
-Choose the quartet order and target together; permuting the quartet can change the
-angle. Coincident or collinear groups can make its gradient ineffective, as for
-the ordinary dihedral. Reference groups use the
-[same syntax as dihedrals](#reference-groups-2), with up to three distinct
-references. References remain fixed; omitted `move` on a reference-containing
-entry frees all prediction groups.
-
-## `chiral_restraints_config` (list)
-
-This standalone restraint measures the signed scalar triple product of four
-group centroids, with group 1 as the center:
-
-```math
-V = (c_2-c_1)\cdot\big((c_3-c_1)\times(c_4-c_1)\big).
-```
-
-Targets are in **Å³**, without division by six. The sign follows the ordered
-groups, not an automatic R/S assignment. Swapping two of groups 2–4 reverses it.
-This entry is independent of the automatically generated conformer `chiral` term
-and requires no ligand or polymer conformer opt-in.
-
-| key | type | default | meaning |
-| --- | --- | --- | --- |
-| `atom_selection1..4` | str | required | Center followed by the three ordered neighbor groups |
-| one penalty block | dict | required | `harmonic: {target_chiral: ...}` or `flat-bottomed{,1,2}` with `target_chiral1` / `target_chiral2`, all in Å³ |
-| `move` | `"all"` / int / list / comma-separated str | all four groups | Groups that receive the term's gradient |
-| `weight` | float | `1.0` | Multiplier on the squared volume residual |
-| `start_sigma` / `stop_sigma` | float | `+inf` / `-1` | Per-entry activation window; a step window may be used instead |
-
-There is no angular conversion; supplying `unit` raises an error. The target
-below illustrates a signed volume of 2.5 Å³. Choose its sign and magnitude from
-the intended geometry in the same atom order, and replace the example names with
-atoms present in the input.
-
-```yaml
-chiral_restraints_config:
-  - atom_selection1: "chain B and name C1"
-    atom_selection2: "chain B and name C2"
-    atom_selection3: "chain B and name N1"
-    atom_selection4: "chain B and name O1"
-    harmonic: {target_chiral: 2.5}
-```
-
-For an allowed interval, use `flat-bottomed: {target_chiral1: 2.0,
-target_chiral2: 3.0}`. Bounds must be ordered. A group may instead select fixed
-reference atoms with `refN and ...`, using the shared `refs` definitions. Up to
-three references are allowed, at least one group must come from the prediction,
-and `move` may name only prediction groups.
-
-## `plane_restraints_config` (list)
-
-Select atoms explicitly and restrain their RMS distance from their own best-fit
-plane. All atoms selected by an entry's 1–4 groups are pooled into **one plane**;
-they are not replaced by group centroids. Separate entries define separate
-planes. With pooled coordinates `x_i`, centroid `c`, and fitted unit normal `n`,
-the measured flatness is
-
-```math
-P = \sqrt{\frac{1}{N}\sum_i\big((x_i-c)\cdot n\big)^2}.
-```
-
-The normal is held fixed during differentiation. Targets are in **Å**. This
-standalone term has its own activation window and does not require conformer
-opt-in or automatic ring perception.
-
-| key | type | default | meaning |
-| --- | --- | --- | --- |
-| `atom_selection1..N` | str | `atom_selection1` required | `1 <= N <= 4`; numbering must be contiguous |
-| one penalty block | dict | `harmonic: {target_plane: 0.0}` | Optional; `flat-bottomed{,1,2}` uses `target_plane1` / `target_plane2` |
-| `move` | `"all"` / int / list / comma-separated str | all groups | Free groups; other selected atoms still define the plane but receive no gradient from this term |
-| `weight` | float | `1.0` | Multiplier on the squared flatness residual |
-| `start_sigma` / `stop_sigma` | float | `+inf` / `-1` | Per-entry activation window; a step window may be used instead |
-
-Do not supply `unit`: plane targets always use Å. The pooled selection must
-contain at least three atoms. Three non-collinear points already define a plane,
-so at least four are needed to measure nonplanarity. Avoid collinear fitting
-atoms. For a phenylalanine ring at chain A residue 25, allow up to 0.05 Å RMS
-departure from planarity with:
-
-```yaml
-plane_restraints_config:
-  - atom_selection1: "chain A and resid 25 and name CG CD1 CD2 CE1 CE2 CZ"
-    flat-bottomed2: {target_plane2: 0.05}
-```
-
-An entry containing `refN and ...` instead fits its plane to the **reference
-atoms only** and measures the prediction atoms' RMS distance from that plane.
-The usual optional fit selections first place the reference in the prediction
-frame. Reference coordinates and the reference fit are fixed for differentiation;
-at least one prediction group and a non-collinear reference plane are required.
-
-```yaml
-plane_restraints_config:
-  - atom_selection1: "chain C and name C1 C2 C3 C4"
-    atom_selection2: "ref1 and chain A and resid 25 and name CG CD1 CD2 CE1 CE2 CZ"
-    refs:
-      ref1:
-        ref_cif: reference.cif
-        atom_selection_target_fit: "chain A and name CA"
-        atom_selection_ref_fit: "chain A and name CA"
-    flat-bottomed2: {target_plane2: 0.1}
-    move: 1
-```
-
-Supply `reference.cif` with the named atoms and at least three non-collinear fit
-anchors. Omitting both fit selections uses the reference's original frame.
-
 ## `conformer_restraints_config` (single dict)
 
-Conformer restraints use one shared dictionary and per-entity opt-ins. They apply
-to ligands and to protein/DNA/RNA chains when the predictor adapter supplies the
-required reference coordinates. Set `conformer_restraints: true` on each
-participating sequence/chain object, or use the corresponding predictor-specific
-opt-in: ESMFold2's `LigandInput` accepts `conformer_restraints=True`, and Chai uses
-a sidecar map keyed by chain ID. See the predictor guide for its input layout.
+Conformer restraints use one shared dictionary and per-ligand opt-ins. They apply
+to ligands only. Set `conformer_restraints: true` on each participating ligand
+object, or use the corresponding predictor-specific opt-in: ESMFold2's
+`LigandInput` accepts `conformer_restraints=True`, and Chai uses a sidecar map
+keyed by ligand chain ID. See the predictor guide for its input layout. When a
+conformer term is enabled, an opt-in on a protein, DNA, or RNA chain raises an
+error during `setup`.
 
 ```yaml
 conformer_restraints_config: {}  # Enable the five default terms at weight 1.
 ```
 
-An omitted or null block disables conformer restraints. An empty or partial
+A ligand opt-in alone is enough: when the block is omitted or null, or the input
+has no `restraints_config` at all, an opted-in ligand receives the defaults of an
+empty block. Setup then prints one line with the resulting term counts, because
+`verbose` is off without a configuration. Chai's minimal form is a sidecar that
+contains only its opt-in map. An opt-in on a protein, DNA, or RNA chain does not
+enable the block by itself; together with a ligand opt-in it raises the polymer
+error above. To leave a ligand unrestrained, remove its opt-in. An empty or partial
 mapping enables bond, angle, chiral, cistrans, and VdW at weight 1 on opted-in
-entities. **Plane and torsion default to weight 0**, including when their
-sub-blocks are empty; give them a positive `weight` to enable them. Set a term's
-`weight` to zero to disable it. The shared `start_sigma` and `stop_sigma` keys
-control all conformer terms together; a shared step window is also supported.
+ligands. Set a term's `weight` to zero to disable it. The shared `start_sigma` and `stop_sigma` keys control all
+conformer terms together; a shared step window is also supported.
 
 ### Reference geometry
 
-For ligands, targets are measured from the predictor's reference conformer after
+Targets are measured from the predictor's reference conformer after
 optional force-field relaxation. RDKit UFF is the default; the
 [force-field setting](#ligand-force-field-selection) selects MMFF or disables
 relaxation. The source molecular graph supplies tetrahedral chirality and
@@ -619,16 +534,13 @@ used to evaluate predictions.
 | `angle` | `weight` (1.0), `slack` (0.0 rad) | Bond angles toward reference values |
 | `chiral` | `weight` (1.0), `slack` (0.0 Å³) | Signed chiral volumes toward reference values |
 | `cistrans` | `weight` (1.0), `slack` (0.0 rad) | Dihedrals about acyclic double bonds toward reference E/Z geometry |
-| `plane` | `weight` (0.0), `slack` (0.0 Å) | Flatness of automatically generated planar atom groups |
-| `torsion` | `weight` (0.0), `slack` (0.0 rad) | Periodic chi, peptide omega, and supported sp²-axis torsions |
-| `vdw` | `weight` (1.0), `mode` (`"intermolecular"`), `scale` (0.75), `dmax` (5.0 Å), `max_neighbors` (32), `neighbor_skin` (2.0 Å) | Repulsion within molecules, between molecules, or both; see the mode table below |
+| `vdw` | `weight` (1.0), `mode` (`"intermolecular"`), `scale` (0.775), `dmax` (5.0 Å), `max_neighbors` (32), `neighbor_skin` (2.0 Å) | Repulsion within molecules, between molecules, or both; see the mode table below |
 
 ### Ligand force-field selection
 
 `conformer_restraints_config.relax_force_field` is a mapping with one supported
 key, `ligand`. It selects the preparation of ligand restraint targets, not the
-optimizer used during denoising. Polymer reference coordinates and monomer-library
-targets are unaffected. Each ligand still needs its usual conformer opt-in.
+optimizer used during denoising. Each ligand still needs its usual conformer opt-in.
 
 | `relax_force_field.ligand` | target preparation | failure policy |
 | --- | --- | --- |
@@ -668,7 +580,7 @@ Both UFF and MMFF run for at most 200 iterations. RDKit return codes 0 and 1 are
 accepted; code 1 means the iteration limit was reached and does not certify
 convergence. Preparation uses molecule copies so MMFF typing does not change
 the aromatic flags or bond orders used to build restraints. Relaxation can
-change the conformer's overall shape and the detected planar groups.
+change the conformer's overall shape.
 
 When prepared coordinates disagree with source chirality or E/Z labels, the
 toolkit tries up to four deterministic stereo-aware ETKDG embeddings, applying
@@ -682,9 +594,9 @@ source graph.
 
 ### Energy terms
 
-Bond, angle, chiral, and cistrans terms use squared deviations from their
-reference values, with a symmetric interval of width `slack` on either side of
-the target where the loss is zero.
+Bond, angle, chiral, and cistrans terms use squared deviations from
+their reference values, with a symmetric interval of width `slack` on either
+side of the target where the loss is zero.
 
 | term | measured quantity | target |
 | --- | --- | --- |
@@ -692,8 +604,6 @@ the target where the loss is zero.
 | `angle` | Bond angle in radians | Reference bond angle |
 | `chiral` | `(a1-a0) dot ((a2-a0) cross (a3-a0))` | Reference signed volume, without division by six |
 | `cistrans` | Dihedral in radians about an acyclic double bond | Reference dihedral; the deviation wraps to `[-pi, pi]` |
-| `plane` | RMS distance from the group's best-fit plane | Zero; `slack` permits a nonzero RMS departure |
-| `torsion` | Four-atom dihedral in radians | Reference/dictionary target with its specified periodicity |
 
 Cumulated double bonds, such as those in allenes, are excluded from cistrans
 restraints because the linear endpoint does not define the required dihedral.
@@ -703,135 +613,34 @@ With nonzero slack the residual is
 `max(2*sin((pi-theta)/2) - 2*sin(slack/2), 0)`. Bond norms in the cosine
 denominator have a 0.02 Å floor. Group-angle and custom-angle terms are unchanged.
 
-### Plane and torsion terms
+### ESD normalization (`use_esd`)
 
-Conformer `plane` automatically selects aromatic/conjugated rings and non-ring
-sp² groups that are planar in the prepared reference. Polymer and monomer-library
-paths also supply residue-local and inter-residue planar groups. This differs
-from `plane_restraints_config`, where the user selects the atoms explicitly.
-Both measure the same best-fit-plane RMS departure. A conformer plane's penalty
-is `N * weight * max(0, P - slack)**2` for a group of `N` atoms, before optional
-ESD normalization; a standalone plane does not apply that atom-count factor.
-
-Conformer `torsion` is separate from `cistrans`:
-
-- `cistrans` preserves ligand acyclic double-bond E/Z geometry with period 1.
-- `torsion` includes ligand conjugated single sp²–sp² axes, protein side-chain
-  chi angles, peptide omega, and supported polymer sp² axes. Ligand single
-  sp²–sp² axes use period 2. Polymer periods come from the dictionary or the
-  reference-based fallback.
-- This is not a complete protein phi/psi or nucleic-acid backbone torsion model.
-
-For period `p`, the signed deviation is `wrap(p * (phi - phi0)) / p`.
-The squared penalty then applies the symmetric `torsion.slack` interval in
-**radians**. A period of 2 admits two equivalent wells per full turn. Peptide
-cis/trans alternatives are selected separately for each sample from the
-coordinates at the start of each minimization and remain fixed during that
-invocation; the next invocation selects again.
-
-Enable the optional terms explicitly:
+`use_esd` is a strict boolean, default **false**. With `false`, the configured
+weights multiply squared residuals without inverse-variance scaling. With
+`true`, conformer weights become `weight / ESD**2` using approximate
+reference-derived ESDs: bond 0.02 Å, angle 3°, chiral volume propagated from
+those bond and angle ESDs, cistrans 5°, and VdW 0.2 Å. This applies
+to all five conformer terms but not to standalone or custom restraints. ESD is
+an estimated standard deviation, **not slack**; it does not create a
+zero-penalty interval or change targets or activation windows.
 
 ```yaml
 conformer_restraints_config:
-  plane: {weight: 1.0, slack: 0.02}
-  torsion: {weight: 1.0, slack: 0.0}
-```
-
-The five default terms remain enabled in this example. Active cistrans/torsion
-quartets suppress conformer plane groups containing all four of their atoms,
-with peptide-state conditions where needed. Consequently, enabling torsions can
-reduce the number of generated planes. It does not remove standalone plane
-entries or VdW topology exclusions.
-
-### Polymer targets and `monomer_library`
-
-Opted-in protein, DNA, and RNA chains can use conformer restraints on local
-geometry and residue links. The adapter must provide atom identities, reference
-coordinates, and the chain opt-in. Reference coordinates are residue-local:
-without a dictionary, intra-residue targets come from those coordinates, while
-peptide/phosphodiester link geometry uses built-in targets. Ligand force-field
-relaxation does not relax polymer references.
-
-Set `conformer_restraints_config.monomer_library` to use the CCP4 monomer
-dictionary for covered polymer residues and links. Dictionary targets replace
-the corresponding reference-derived terms instead of adding a second copy.
-The enabled terms can include bond lengths, angles, signed chirality, planar
-groups, and the supported torsion subset described above. Plane and torsion
-still require positive weights; enabling the library does not enable them.
-
-| `monomer_library` value | behavior |
-| --- | --- |
-| omitted, `null`, or `false` | Use reference/built-in targets; no library download |
-| `true` | Use an automatically cached monomer library; missing geometry defaults to `fallback` |
-| path string, e.g. `monomers` | Read that local library directory; no download |
-| `{path: monomers, on_missing: error}` | Local library with an explicit missing-geometry policy |
-| `{on_missing: error}` or `{}` | Use the automatic cache; `path` is optional |
-
-The mapping accepts only `path` and `on_missing`. `path`, when present, must be a
-nonempty string. `on_missing` is `fallback` by default: missing dictionary
-geometry is logged and available reference/built-in fallback is retained.
-`on_missing: error` raises when the library loader encounters missing required
-entries or geometry.
-
-Automatic acquisition happens only when polymer setup needs the library, not
-during configuration parsing. It requires Git and network access on first use,
-caches a snapshot of `MonomerLibrary/monomers` under the user's configuration
-directory, and reuses it offline without automatic updates. The source revision
-is logged. An explicit path always uses the supplied local directory.
-
-For the automatic cache:
-
-```yaml
-conformer_restraints_config:
-  monomer_library: true
-  plane: {weight: 1.0}
-  torsion: {weight: 1.0}
-```
-
-For a locally supplied library, with optional uncertainty normalization:
-
-```yaml
-conformer_restraints_config:
-  monomer_library:
-    path: monomers
-    on_missing: error
   use_esd: true
-  plane: {weight: 1.0}
-  torsion: {weight: 1.0}
 ```
-
-Both examples also require the predictor-specific opt-in on each intended
-polymer chain. They do not turn on restraints for every chain automatically.
-
-`use_esd` is a strict boolean, default **false**, and is independent of target
-selection. With `false`, the configured weights multiply squared residuals
-without inverse-variance scaling. With `true`, conformer weights become
-`weight / ESD**2` using dictionary ESDs where available and reference/fallback
-ESDs elsewhere. This applies to all seven conformer terms, including VdW
-(ESD 0.2 Å), but not to standalone or custom restraints. Plane atom-count
-factors remain in effect. ESD is an estimated standard deviation, **not slack**;
-it does not create a zero-penalty interval or change targets or activation windows.
-Nonpositive dictionary ESDs disable the corresponding energy rows while
-retaining topology exclusions. Missing geometry follows `on_missing`.
-
-Dictionary torsions include protein `chi*`, peptide `omega`, and `sp2_sp2*`
-records, not every torsion in a component dictionary. Supported peptide
-cis/trans link variants also supply their associated bond, angle, and plane
-targets. Without dictionary coverage, modeled standard-residue atoms can use
-the reference-based chi/omega/sp² fallback; unknown residues or missing torsion
-atoms are logged and skipped.
 
 <a id="intermolecular-van-der-waals-repulsion"></a>
 
 ### Van der Waals repulsion
 
-VdW is a conformer term, so it requires a conformer block and entity opt-in.
+VdW is a conformer term, so it applies to opted-in ligands, with the default settings
+when the conformer block is omitted.
 `vdw.mode` selects which nonbonded contacts contribute:
 
 | mode | contacts |
 | --- | --- |
 | `intermolecular` (default) | Between different molecules, including ligand–protein, ligand–nucleic-acid, and ligand–ligand contacts |
-| `intramolecular` | Within each opted-in ligand or polymer chain |
+| `intramolecular` | Within each opted-in ligand |
 | `both` | Both categories |
 
 With the default `use_esd: false`, eligible pairs contribute
@@ -844,7 +653,7 @@ The radii are RDKit elemental values from
 `Chem.GetPeriodicTable().GetRvdw(atomic_number)`. They are not adjusted for
 hydrogen bonds or ionic environments. Covalent 1–2, 1–3, and 1–4 pairs are
 excluded using topology, even when the corresponding geometry energies are
-disabled. The default contact threshold is `0.75 * (r_i + r_j)`; this is a
+disabled. The default contact threshold is `0.775 * (r_i + r_j)`; this is a
 quadratic penalty threshold, not a guarantee that every final distance exceeds
 it. `use_esd: true` additionally scales each squared residual by `1 / 0.2**2`.
 
@@ -854,7 +663,7 @@ restraints_config:
     vdw:
       mode: both
       weight: 1.0
-      scale: 0.75
+      scale: 0.775
 ```
 
 Use `mode: intramolecular` to include only within-molecule contacts. Other
@@ -862,9 +671,10 @@ conformer terms remain enabled unless their weights are set to zero.
 
 Intramolecular ligand pairs and pairs between restrained ligands are stored
 explicitly. Contacts against atoms outside the active set use a fixed
-background; contacts involving restrained polymer atoms can also have two
-moving endpoints. Thus `intermolecular` includes other restrained ligands as
-well as fixed protein atoms. The former name `ligand_protein` is rejected.
+background; contacts between restrained ligand atoms and atoms moved by other
+restraints have two moving endpoints. Thus `intermolecular` includes other
+restrained ligands as well as fixed protein atoms. The former name
+`ligand_protein` is rejected.
 
 <a id="dynamic-intermolecular-neighbor-lists"></a>
 
@@ -1081,7 +891,7 @@ energy), and **math** (elementwise / reduction helpers) — plus operators.
 
 #### Geometry
 
-Distance, angle, dihedral, improper, and chiral functions operate on selection
+Distance, angle, and dihedral functions operate on selection
 **centroids**. Other functions can use whole coordinate blocks. Angular results are in **radians** (note: the
 built-in `angle` / `dihedral` configs take *degrees*, but a custom formula is in radians).
 $\lVert\cdot\rVert$ is the Euclidean norm:
@@ -1092,27 +902,18 @@ $\lVert\cdot\rVert$ is the Euclidean norm:
 | `distance(A,B)` | scalar | $\lVert c_A - c_B \rVert$ | a separation between two groups; a **difference of two distances** encodes symmetry / equidistance |
 | `angle(A,B,C)` | scalar (rad) | $`\arccos\big( (c_A - c_B)\cdot(c_C - c_B) / (\lVert c_A - c_B \rVert\,\lVert c_C - c_B \rVert) \big)`$, vertex $B$ | the bend of three groups about the vertex $B$ |
 | `dihedral(A,B,C,D)` | scalar (rad) | torsion about the B–C centroid axis, range $\pm\pi$ | the twist / handedness across four groups — a **periodic** quantity: wrap its deviation, see below |
-| `improper(A,B,C,D)` | scalar (rad) | same ordered signed-angle calculation as `dihedral(A,B,C,D)` | an improper-angle formula with an explicit quartet order; wrap deviations |
-| `chiral(A,B,C,D)` | scalar (Å³) | $(c_B-c_A)\cdot((c_C-c_A)\times(c_D-c_A))$ | constrain signed volume around A; no division by six or automatic R/S assignment |
 | `rg(A)` | scalar (Å) | $\sqrt{\frac{1}{N}\sum_i\lVert x_i-c_A\rVert^2}$ | radius of gyration of A's selected atoms, with equal atom weights rather than mass weights |
-| `plane(A)` | scalar (Å) | RMS distance of A's atoms from their own best-fit plane | constrain an atom group's flatness |
-| `plane(A,B)` | scalar (Å) | RMS distance of A's atoms from the best-fit plane of B | pull A onto a plane defined by B; unlike a standalone pooled plane, A does not participate in fitting B's plane |
 | `norm(v)` | scalar | $\lVert v \rVert$ | the length of a vector you built, e.g. `centroid(A) - centroid(B)` |
 | `dot(u,v)` | scalar | $u \cdot v$ | projections and cosine-like terms |
 | `coords(A)` | block $(k,3)$ | $A$'s atom coordinates | feed a bare selection into arithmetic with `kabsch` output (a bare name alone is a *selection identifier*, not coordinates) |
 | `kabsch(A,B)` | block $(k,3)$ | $A$ rigid-body-superposed onto $B$ (Kabsch) | align two moving groups, then measure the leftover per-atom deviation — see **Reference-backed selections** |
 | `rmsd(A,B)` | scalar | superposed RMSD of prediction selection `A` vs reference-backed selection `B` | pull a group onto an external reference; `B` must map to `refN and <selection>` — see **Reference-backed selections** |
 
-`rg` and `plane` measure whole selected atom blocks. `coords` / `kabsch` return a
+`rg` measures a whole selected atom block. `coords` / `kabsch` return a
 **$(k,3)$ coordinate block**, so functions compose: `centroid(kabsch(A,B))`,
 `norm(kabsch(A,B) - coords(B))`. These formulas use the shared geometry primitives
 and their small numerical regularizers.
 
-`plane` differentiates with its fitted normal held fixed. In `plane(A,B)`, B's
-centroid can still receive a gradient if B is a free prediction selection; use
-`move: A` to pin B for that entry, or use a reference-backed B. Three non-collinear
-atoms define a plane; `plane(A)` needs at least four atoms to detect departure
-from coplanarity. The two-argument form does not require equal atom counts.
 #### Reference-backed selections and superposition
 
 A reference-backed selection is declared in the ordinary `selections` map:
@@ -1137,8 +938,8 @@ stop-gradient values: they act as fixed landmarks and do not pull the fit anchor
 selections are omitted, the reference is used in its own coordinate frame.
 
 Reference-backed selections work with the normal geometry vocabulary: `distance(A,B)`,
-`angle(A,B,C)`, `dihedral(A,B,C,D)`, `improper(A,B,C,D)`, `chiral(A,B,C,D)`,
-`centroid(A)`, `rg(A)`, `plane(A)` / `plane(A,B)`, `coords(A)`, and `kabsch(A,B)`. At least one
+`angle(A,B,C)`, `dihedral(A,B,C,D)`, `centroid(A)`, `rg(A)`, `coords(A)`, and
+`kabsch(A,B)`. At least one
 selection in the custom entry must come from the prediction; an all-reference expression is a
 constant and raises.
 
@@ -1154,14 +955,14 @@ numpy finite-difference through the SVD, matching the built-in RMSD restraint.
 
 #### Degenerate geometry
 
-`angle`, `dihedral`, and `improper` are ill-defined when the centroids collapse —
+`angle` and `dihedral` are ill-defined when the centroids collapse —
 coincident centroids, a collinear A–B–C for `angle`, or a `dihedral` whose central axis runs parallel
 to an arm. The value stays finite but its gradient is near-zero, so the term cannot push the
 structure; choose groups whose centroids are distinct and non-collinear. (`distance` has no such caveat.)
 
 #### Dihedral periodicity
 
-Wrap every `dihedral` or `improper` deviation. These angles are periodic ($\phi$ and $\phi + 2\pi$
+Wrap every `dihedral` deviation. These angles are periodic ($\phi$ and $\phi + 2\pi$
 are the same geometry), so a penalty on its **deviation** must fold that deviation into
 $[-\pi, \pi]$ first. Write `wrap(dihedral(A,B,C,D) - t)**2` (harmonic), **not** the naïve
 `harmonic(dihedral(A,B,C,D), t)`: the naïve form counts $\phi = +179^\circ$ against $t = -179^\circ$
@@ -1173,9 +974,6 @@ because the deviation is wrapped, this window **can straddle $\pm 180^\circ$** (
 flat-bottomed dihedral cannot). Note `t` / `centre` are in **radians** (a custom formula does no degree
 conversion, unlike the built-in `dihedral_restraints_config`). (`angle` is bounded to $[0, \pi]$ by
 `arccos`, so it needs no wrap.)
-
-The same rule gives `wrap(improper(A,B,C,D) - t)**2`. `chiral` is a signed
-volume and is not periodic; apply its target or bounds directly in Å³.
 
 #### Penalties
 
@@ -1261,9 +1059,7 @@ custom_restraints_config:
       ref2: {ref_pdb: "state2.pdb", pairing: align}
 ```
 
-The additional geometry functions can be used as follows. The phenyl ring
-example assumes phenylalanine at chain A residue 25; the chiral target uses the
-same illustrative atom order and volume as the standalone chiral example.
+The radius of gyration can be used as follows.
 
 ```yaml
 custom_restraints_config:
@@ -1271,34 +1067,39 @@ custom_restraints_config:
     energy: "harmonic(rg(A), 12.0)"
     selections:
       A: "chain A and name CA"
-  - name: ring_flatness
-    energy: "flat_bottomed2(plane(R), 0.05)"
-    selections:
-      R: "chain A and resid 25 and name CG CD1 CD2 CE1 CE2 CZ"
-  - name: onto_fixed_plane
-    energy: "harmonic(plane(L, P), 0.0)"
-    selections:
-      L: "chain C and name C1 C2 C3 C4"
-      P: "chain A and resid 25 and name CG CD1 CD2 CE1 CE2 CZ"
-    move: L
-  - name: peptide_improper
-    energy: "wrap(improper(A, B, C, D) - 3.141592653589793)**2"
-    selections:
-      A: "chain A and resid 40 and name CA"
-      B: "chain A and resid 40 and name C"
-      C: "chain A and resid 40 and name O"
-      D: "chain A and resid 41 and name N"
-  - name: signed_volume
-    energy: "harmonic(chiral(A, B, C, D), 2.5)"
-    selections:
-      A: "chain B and name C1"
-      B: "chain B and name C2"
-      C: "chain B and name N1"
-      D: "chain B and name O1"
 ```
 
 The functions return measured geometry, not an energy on their own. Use an
 appropriate penalty, weight, and activation window. For example, `rg(A)` alone
-minimizes size, whereas `harmonic(rg(A), 12.0)` targets a radius of 12 Å. Likewise,
-`chiral(A,B,C,D)` alone is not a restraint toward a chosen handedness; its sign
-and magnitude need an explicit target or bound.
+minimizes size, whereas `harmonic(rg(A), 12.0)` targets a radius of 12 Å.
+
+## Features not included in v1.0.0
+
+The following experimental features are available on the `develop` branch but
+are not part of RGI-Toolkit v1.0.0. Configuration parsing rejects their keys.
+`ctx.plane(...)`, `ctx.improper(...)`, and `ctx.chiral(...)` in a Python custom
+function are rejected during `setup`, as is a polymer-chain opt-in when a conformer
+term is enabled.
+
+| feature | rejected key or syntax |
+| --- | --- |
+| Standalone best-fit-plane restraints, including reference-anchored planes | `plane_restraints_config` |
+| Nucleic-acid Watson–Crick base-pair macro | `base_pair_restraints_config` |
+| Group-centroid improper restraints, including reference-anchored entries | `improper_restraints_config` |
+| Group-centroid chirality (signed-volume) restraints, including reference-anchored entries | `chiral_restraints_config` |
+| Conformer best-fit-plane term | `conformer_restraints_config.plane` |
+| Conformer torsion term (ligand sp²–sp² single bonds; polymer chi and omega) | `conformer_restraints_config.torsion` |
+| CCP4 monomer-library targets for polymers | `conformer_restraints_config.monomer_library` |
+| Best-fit-plane function in custom restraints | `plane()` in an `energy` formula, or `ctx.plane(...)` |
+| Improper-angle and signed-volume functions in custom restraints | `improper()` or `chiral()` in an `energy` formula, or `ctx.improper(...)` / `ctx.chiral(...)` |
+| Protein, DNA, and RNA conformer restraints, including residue-link geometry and side-chain or backbone torsions | `conformer_restraints: true` on a protein, DNA, or RNA chain |
+
+Each error names the rejected key, for example:
+
+```text
+`plane_restraints_config` is not part of RGI-Toolkit v1.0.0; it is available as an experimental feature on the develop branch.
+```
+
+The polymer opt-in reports `` `conformer_restraints` on a protein/DNA/RNA chain ``
+as the rejected key. The former conformer keys `improper` and `planarity` still
+raise their rename message, which also states that `plane` is not part of v1.0.0.

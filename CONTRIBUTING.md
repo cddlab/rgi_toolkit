@@ -5,7 +5,7 @@ differentiable distance / angle / dihedral / ligand-conformer / RMSD / custom re
 the denoising loop of diffusion structure predictors, on both the **torch** and **jax**
 backends. The documentation covers ten models across eight predictor integrations:
 Boltz-1, Boltz-2, Protenix-v1, Protenix-v2, Chai-1, OpenFold3, ESMFold2,
-AlphaFold3, OpenDDE, and RF3.
+AlphaFold3, OpenDDE, and RoseTTAFold3.
 
 This guide is for people **hacking on the engine itself**. Start here, then:
 

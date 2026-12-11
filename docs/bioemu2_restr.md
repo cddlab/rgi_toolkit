@@ -25,8 +25,8 @@ requirements. Run prediction commands on a GPU compute node.
 
 Add `restraints_config` at the root of a system YAML, beside `entities`.
 For conformer restraints, also set `conformer_restraints: true` on each
-participating entity. Ligand and polymer entities opt in independently;
-the default is false.
+participating ligand entity; the default is false. Conformer restraints
+apply to ligands only.
 
 Use explicit `asym_ids` for predictable chain selections. `resid` is a
 per-chain, one-based token ordinal. Standard polymer residues occupy one
@@ -138,8 +138,9 @@ uv run --no-sync bioemu2 predict-structure \
   --num-samples 1 --num-steps 200 --sampler edm --seed 0
 ```
 
-An omitted or null `restraints_config` keeps ordinary sampling. An empty
-object adds no restraint terms. Optional `config_path` references resolve
+An omitted or null `restraints_config` keeps ordinary sampling unless a ligand
+sets `conformer_restraints: true`, which alone enables the default conformer
+restraints. An empty object adds no other restraint terms. Optional `config_path` references resolve
 relative to the containing YAML; the runnable examples keep settings inline.
 
 ## Runnable examples

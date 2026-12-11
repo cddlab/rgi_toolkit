@@ -155,7 +155,7 @@ def test_vdw_config_fixed_background():
     assert {int(x) for x in spec.vdw_config.background_global} == {n, n + 1}
     assert spec.vdw_config.background_radii.shape == (2,)
     assert spec.vdw_config.max_neighbors == 7
-    assert spec.vdw_config.scale == pytest.approx(0.75)
+    assert spec.vdw_config.scale == pytest.approx(0.775)
 
     with pytest.raises(ValueError, match="max_neighbors must be >= 1"):
         build_spec(
@@ -189,7 +189,7 @@ def test_intramolecular_vdw_static_arrays():
     # Nonplanar 1-4 contacts are excluded, just like planar 1-4 contacts.
     np.testing.assert_array_equal(spec.vdw.idx, [[0, 4]])
     np.testing.assert_allclose(spec.vdw.weight, 1.0)
-    np.testing.assert_allclose(spec.vdw.r_min, np.array([3.4]) * 0.75)
+    np.testing.assert_allclose(spec.vdw.r_min, np.array([3.4]) * 0.775)
     assert int(spec.vdw.idx.max()) < spec.n_active
 
     # explicit mode=intermolecular keeps ONLY the dynamic/inter paths (no static intra);
@@ -258,56 +258,13 @@ def _lig_heavy(smi: str) -> LigandConf:
     )
 
 
-def test_plane_perception():
-    """plane fires on whole planar atom GROUPS (servalcat-style best-fit plane):
-    aromatic/conjugated rings + non-ring sp2 groups, each CONFIRMED coplanar in the
-    reference conformer (so aromaticity flags are never trusted). Variable group size is
-    a padded (n_plane, max_atoms) idx + grp_mask. OFF unless explicitly opted in."""
-    cfg = {
-        "plane": {"weight": 1.0},
-        "cistrans": {"weight": 1.0},
-        "torsion": {"weight": 1.0},
-    }
-    nrow = lambda a: 0 if a is None else len(a.idx)  # noqa: E731
-
-    # fumarate: 2 carboxyl groups (each carboxyl C + O + O + alkene C = 4 coplanar atoms)
-    # -> plane=2; no ring. The C=C alkene centre has only 2 heavy neighbours (a 3-atom,
-    # trivially-planar group, skipped). E/Z and conjugated single bonds use torsions.
-    spec = build_spec([_lig_heavy(r"OC(=O)/C=C/C(=O)O")], [], cfg)
-    assert nrow(spec.plane) == 2
-    assert nrow(spec.cistrans) == 1
-    assert nrow(spec.torsion) == 4
+def test_ligand_cistrans_restrains_only_the_double_bond():
+    """Fumarate has one E/Z double bond; its conjugated single bonds stay free."""
+    spec = build_spec([_lig_heavy(r"OC(=O)/C=C/C(=O)O")], [], {"cistrans": {}})
+    assert len(spec.cistrans.idx) == 1
     np.testing.assert_array_equal(spec.cistrans.period, [1])
-    np.testing.assert_array_equal(spec.torsion.period, [2, 2, 2, 2])
-    assert spec.plane.idx.shape == (2, 4)  # two 4-atom groups
-    assert (spec.plane.grp_mask.sum(axis=1) == 4).all()  # no padding for 4-atom groups
-    assert int(spec.plane.idx.max()) < spec.n_active
-
-    # acetamide amide group (carbonyl C + methyl C + O + N = 4 coplanar atoms) -> plane=1
-    assert nrow(build_spec([_lig_heavy("CC(=O)N")], [], cfg).plane) == 1
-
-    # Aromatic rings are detected from topology and reference coplanarity,
-    # including when RDKit aromaticity perception fails.
-    bz = build_spec([_lig_heavy("c1ccccc1")], [], cfg).plane
-    assert nrow(bz) == 1 and int(bz.grp_mask.sum()) == 6  # one 6-atom ring group
-
-    # fused rings: ATP's adenine is a 6+5 fused bicyclic -> two ring plane groups; the
-    # puckered ribose + tetrahedral phosphate are NOT coplanar so contribute nothing.
-    atp = build_spec(
-        [_lig_heavy("Nc1ncnc2n(cnc12)C3OC(COP(=O)(O)OP(=O)(O)OP(=O)(O)O)C(O)C3O")],
-        [],
-        cfg,
-    ).plane
-    assert nrow(atp) == 2
-    assert sorted(int(m.sum()) for m in atp.grp_mask) == [5, 6]
-
-    # saturated ring dropped: cyclohexane is puckered (chair), so its reference is NOT
-    # coplanar (max out-of-plane deviation > _PLANE_TOL) and no plane fires.
-    assert build_spec([_lig_heavy("C1CCCCC1")], [], cfg).plane is None
-
-    # Plane stays off when its weight is omitted.
-    off = build_spec([_lig_heavy("CC(=O)N")], [], {"bond": {"weight": 0.05}})
-    assert off.plane is None and off.bond is not None
+    assert int(spec.cistrans.idx.max()) < spec.n_active
+    assert not hasattr(spec, "torsion")
 
 
 def _lig_heavy_at(smi: str, base: int, seed: int = 1) -> tuple[LigandConf, int]:
@@ -404,7 +361,7 @@ def test_vdw_mode_ligand_protein_removed():
         build_spec([lcA], [], {"vdw": {"weight": 1.0, "mode": "ligand_protein"}})
 
 
-@pytest.mark.parametrize("term", ["bond", "angle", "chiral", "cistrans", "plane"])
+@pytest.mark.parametrize("term", ["bond", "angle", "chiral", "cistrans"])
 @pytest.mark.parametrize("default", [0.0, 0.05])
 def test_conf_slack_null_handling_uniform(term, default):
     """Omitted/null slack uses each term's default; an explicit zero stays zero.
@@ -438,9 +395,7 @@ def test_conformer_chiral_default_is_harmonic(chiral_config, expected):
     mol = Chem.MolFromSmiles("C[C@H](O)N")
     reference = np.array([[1, 0, 0], [0, 0, 0], [0, 1, 0], [0, 0, 1]], dtype=float)
     ligand = LigandConf(mol, reference, np.arange(4), conformer_restraints=True)
-    config = {
-        key: {"weight": 0} for key in ("bond", "angle", "cistrans", "plane", "vdw")
-    }
+    config = {key: {"weight": 0} for key in ("bond", "angle", "cistrans", "vdw")}
     config["relax_force_field"] = {"ligand": "none"}
     if chiral_config is not None:
         config["chiral"] = chiral_config

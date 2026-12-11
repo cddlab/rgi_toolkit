@@ -106,8 +106,8 @@ class AF3RestraintAdapter:
         ``POLYMER_TYPES`` list has no gap entry (``… 20:UNK, 21:A, 22:G …``). Indexing
         one with the other leaves proteins right (both agree below the gap) and shifts
         every NUCLEIC name by one — an adenine token reads as ``G`` and a uridine as
-        ``DA``. That silently mis-identifies bases for the base-pair macro and for
-        monomer-library lookups. Identify the known vocabularies directly, independently
+        ``DA``. That silently mis-identifies bases for residue-name selection and
+        sequence alignment. Identify the known vocabularies directly, independently
         of which bases occur in the sequence. For unfamiliar vocabularies, score both
         readings against is_rna/is_dna and reject ties rather than guessing.
 
@@ -237,6 +237,10 @@ class AF3RestraintAdapter:
                         int(aint), False
                     ),
                 )
+
+    def has_ligand_conformer_optin(self) -> bool:
+        # The shims pass only opted-in ligands, as iter_ligand_confs assumes.
+        return any(mol is not None for _, mol, _ in self.ligand_mols)
 
     def iter_ligand_confs(self) -> Iterator[LigandConf]:
         """Yield one LigandConf per shim-resolved ligand mol."""

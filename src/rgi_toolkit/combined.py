@@ -27,6 +27,8 @@ import logging
 
 import numpy as np
 
+from rgi_toolkit._config_util import removed_feature_error
+from rgi_toolkit._moltype import polymer_type
 from rgi_toolkit.config import RestraintsConfig
 from rgi_toolkit.energy._terms import (
     BREAKDOWN_KEYS,
@@ -35,7 +37,6 @@ from rgi_toolkit.energy._terms import (
     iter_spec_terms,
 )
 from rgi_toolkit.featurizer import _conf_weight, build_spec
-from rgi_toolkit.polymer import build_polymer_geometry
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +51,27 @@ def _enable_verbose_logging() -> None:
         )
         pkg.addHandler(handler)
     pkg.setLevel(logging.INFO)
+
+
+def _ligand_conformer_optin(adapter) -> bool:
+    """True if a ligand opted into conformer restraints.
+
+    Adapters answer from flags they already hold; the record scan is the fallback for
+    adapters without ``has_ligand_conformer_optin``.
+    """
+    check = getattr(adapter, "has_ligand_conformer_optin", None)
+    if check is not None:
+        return bool(check())
+    if not hasattr(adapter, "iter_atoms"):
+        return False
+    return any(
+        getattr(record, "conformer_restraints", False)
+        and polymer_type(
+            getattr(record, "mol_type", None), getattr(record, "resname", None)
+        )
+        is None
+        for record in adapter.iter_atoms()
+    )
 
 
 class CombinedRestraints:
@@ -152,21 +174,28 @@ class CombinedRestraints:
         for cd in custom_data:
             cd.resolve_sites(adapter)
 
-        # Base-pair expansions are already resolved. Keep them out of cfg.distance_data
-        # so repeated setup calls do not accumulate copies.
-        bp_planes = []
-        bp_distances = []
-        for bp in cfg.base_pair_data:
-            dists, plane_restr = bp.resolve_sites(adapter)
-            bp_distances.extend(dists)
-            if plane_restr is not None:
-                bp_planes.append(plane_restr)
-        distance_data = list(cfg.distance_data) + bp_distances
-        plane_data = list(cfg.plane_data) + bp_planes
-
-        has_conformer = any(
-            _conf_weight(cfg.conformer_config, term) > 0 for term in CONF_KEYS
+        conformer_config = cfg.conformer_config
+        implicit_conformer = conformer_config is None and _ligand_conformer_optin(
+            adapter
         )
+        if implicit_conformer:
+            conformer_config = {}
+        has_conformer = any(
+            _conf_weight(conformer_config, term) > 0 for term in CONF_KEYS
+        )
+        atom_records = (
+            list(adapter.iter_atoms())
+            if has_conformer and hasattr(adapter, "iter_atoms")
+            else []
+        )
+        if any(
+            getattr(record, "conformer_restraints", False)
+            and polymer_type(record.mol_type, record.resname) is not None
+            for record in atom_records
+        ):
+            raise removed_feature_error(
+                "conformer_restraints", " on a protein/DNA/RNA chain"
+            )
         ligand_confs = []
         if has_conformer and hasattr(adapter, "iter_ligand_confs"):
             ligand_confs = list(adapter.iter_ligand_confs())
@@ -177,21 +206,10 @@ class CombinedRestraints:
                 elements = adapter.get_elements()
             except Exception as exc:
                 # Element lookup failures are fatal only when VdW is enabled.
-                if _conf_weight(cfg.conformer_config, "vdw") > 0:
+                if _conf_weight(conformer_config, "vdw") > 0:
                     raise
                 logger.warning("get_elements failed, VdW disabled: %s", exc)
 
-        polymer_geometry = (
-            build_polymer_geometry(adapter, cfg.conformer_config, elements=elements)
-            if has_conformer
-            else None
-        )
-
-        atom_records = (
-            list(adapter.iter_atoms())
-            if has_conformer and hasattr(adapter, "iter_atoms")
-            else []
-        )
         reference_uids = None
         if has_conformer and hasattr(adapter, "get_reference_space_uid"):
             try:
@@ -203,8 +221,8 @@ class CombinedRestraints:
 
         self.spec = build_spec(
             ligand_confs,
-            distance_data,
-            cfg.conformer_config,
+            cfg.distance_data,
+            conformer_config,
             elements=elements,
             conf_start_sigma=cfg.conf_start_sigma,
             conf_stop_sigma=cfg.conf_stop_sigma,
@@ -213,11 +231,7 @@ class CombinedRestraints:
             rmsd_restraints=cfg.rmsd_data,
             angle_restraints=cfg.angle_data,
             dihedral_restraints=cfg.dihedral_data,
-            improper_restraints=cfg.improper_data,
-            chiral_restraints=cfg.chiral_data,
             custom_restraints=custom_data,
-            polymer_geometry=polymer_geometry,
-            plane_restraints=plane_data,
             atom_records=atom_records,
             reference_uids=reference_uids,
         )
@@ -233,34 +247,31 @@ class CombinedRestraints:
                 print("[rgi_toolkit] setup: NO ACTIVE RESTRAINTS", flush=True)
             return
         self._warn_never_active()
+        if not (implicit_conformer or cfg.verbose):
+            return
+        term_counts = {
+            term.key: int(array.mask.sum())
+            for term, array in iter_spec_terms(self.spec)
+        }
+        conf_counts = " ".join(
+            f"{key}={term_counts.get(key, 0)}"
+            for key in ("bond", "angle", "chiral", "cistrans")
+        )
+        if implicit_conformer:
+            # Without a config verbose is off, so this is the only setup diagnostic.
+            msg = (
+                "[rgi_toolkit] conformer restraints enabled by ligand opt-in "
+                f"(default settings): {conf_counts} vdw={self._vdw_summary()}"
+            )
+            logger.info(msg)
+            print(msg, flush=True)
         if cfg.verbose:
-            term_counts = {
-                term.key: int(array.mask.sum())
-                for term, array in iter_spec_terms(self.spec)
-            }
             d = self.spec.distance
             n_dist = term_counts.get("distance", 0)
             n_rmsd = term_counts.get("rmsd", 0)
             n_grp_angle = term_counts.get("group_angle", 0)
             n_grp_dihedral = term_counts.get("group_dihedral", 0)
-            n_grp_improper = term_counts.get("group_improper", 0)
-            n_grp_plane = term_counts.get("group_plane", 0)
-            n_grp_chiral = term_counts.get("group_chiral", 0)
-            vc = self.spec.vdw_config
-            avc = self.spec.active_vdw_config
-            sv = self.spec.vdw  # static intra + inter-ligand pairs (energy layer)
-            vdw_bits = []
-            if sv is not None:
-                vdw_bits.append(f"{int(sv.mask.sum())}static")
-            if vc is not None:
-                vdw_bits.append(
-                    f"{len(vc.ligand_local)}lig/{len(vc.background_global)}bg"
-                )
-            if avc is not None:
-                vdw_bits.append(
-                    f"{int(avc.polymer_mask.sum())}poly/{avc.max_neighbors}nn"
-                )
-            vdw_s = "+".join(vdw_bits) if vdw_bits else "off"
+            vdw_s = self._vdw_summary()
             if d is None or n_dist == 0:
                 dist_ss = "n/a"
             else:
@@ -271,20 +282,13 @@ class CombinedRestraints:
                     else f"{float(ss.min()):g}..{float(ss.max()):g}"
                 )
 
-            conf_counts = " ".join(
-                f"{key}={term_counts.get(key, 0)}"
-                for key in ("bond", "angle", "chiral", "plane", "cistrans", "torsion")
-            )
             # ref-anchored built-in distance/angle/dihedral live in spec.custom (kind ref_geom);
             # break them out so they are visibly built (they do not show in the distances= count).
             _rg = [c for c in self.spec.custom if getattr(c, "kind", "") == "ref_geom"]
             ref_geom_s = (
                 f" ref_distance={sum(c.geom == 'distance' for c in _rg)}"
                 f" ref_angle={sum(c.geom == 'angle' for c in _rg)}"
-                f" ref_improper={sum(c.geom == 'improper' for c in _rg)}"
                 f" ref_dihedral={sum(c.geom == 'dihedral' for c in _rg)}"
-                f" ref_plane={sum(c.geom == 'plane' for c in _rg)}"
-                f" ref_chiral={sum(c.geom == 'chiral' for c in _rg)}"
                 if _rg
                 else ""
             )
@@ -294,8 +298,6 @@ class CombinedRestraints:
                 f"conformer={self.spec.has_conformer()} {conf_counts} n_distance={n_dist} "
                 f"n_rmsd={n_rmsd} n_group_angle={n_grp_angle} "
                 f"n_group_dihedral={n_grp_dihedral} "
-                f"n_group_improper={n_grp_improper} n_group_plane={n_grp_plane} "
-                f"n_group_chiral={n_grp_chiral} "
                 f"n_custom={len(self.spec.custom)}"
                 f"{ref_geom_s} "
                 f"vdw={vdw_s} conf_start_sigma={self.spec.conf_start_sigma:g} "
@@ -303,16 +305,19 @@ class CombinedRestraints:
             )
             logger.info(msg)
             print(msg, flush=True)
-            # Report macro expansions separately from aggregate distance/plane counts.
-            if cfg.base_pair_data:
-                n_triples = sum(1 for bp in cfg.base_pair_data if bp.residue3)
-                bp_msg = (
-                    f"[rgi_toolkit] setup: base_pair={len(cfg.base_pair_data)} entries "
-                    f"({n_triples} triples) -> {len(bp_distances)} h-bonds + "
-                    f"{len(bp_planes)} coplanar groups"
-                )
-                logger.info(bp_msg)
-                print(bp_msg, flush=True)
+
+    def _vdw_summary(self) -> str:
+        vc = self.spec.vdw_config
+        avc = self.spec.active_vdw_config
+        sv = self.spec.vdw  # static intra + inter-ligand pairs (energy layer)
+        vdw_bits = []
+        if sv is not None:
+            vdw_bits.append(f"{int(sv.mask.sum())}static")
+        if vc is not None:
+            vdw_bits.append(f"{len(vc.ligand_local)}lig/{len(vc.background_global)}bg")
+        if avc is not None:
+            vdw_bits.append(f"{int(avc.polymer_mask.sum())}poly/{avc.max_neighbors}nn")
+        return "+".join(vdw_bits) if vdw_bits else "off"
 
     def _warn_never_active(self) -> None:
         """Warn about negative start_sigma and reject empty sigma/step windows.
@@ -353,9 +358,6 @@ class CombinedRestraints:
             "rmsd": "RMSD",
             "group_angle": "group angle",
             "group_dihedral": "group dihedral",
-            "group_improper": "group improper",
-            "group_plane": "group plane",
-            "group_chiral": "group chiral",
         }
         for term, array in iter_spec_terms(spec, PER_ENTRY_KEYS):
             label = labels[term.key]
@@ -619,16 +621,12 @@ class CombinedRestraints:
             msg = (
                 f"[rgi_toolkit] finalize (step {istep}): "
                 f"bond={bd['bond']:.5f} angle={bd['angle']:.5f} "
-                f"chiral={bd['chiral']:.5f} plane={bd.get('plane', 0.0):.5f} "
+                f"chiral={bd['chiral']:.5f} "
                 f"cistrans={bd['cistrans']:.5f} "
-                f"torsion={bd['torsion']:.5f} "
                 f"vdw={bd['vdw']:.5f} "
                 f"distance={bd['distance']:.5f} rmsd={bd.get('rmsd', 0.0):.5f} "
                 f"group_angle={bd.get('group_angle', 0.0):.5f} "
                 f"group_dihedral={bd.get('group_dihedral', 0.0):.5f} "
-                f"group_improper={bd.get('group_improper', 0.0):.5f} "
-                f"group_plane={bd.get('group_plane', 0.0):.5f} "
-                f"group_chiral={bd.get('group_chiral', 0.0):.5f} "
                 + "".join(f"{n}={v:.5f} " for n, v in custom_bd.items())
                 + f"total={total:.5f}"
             )

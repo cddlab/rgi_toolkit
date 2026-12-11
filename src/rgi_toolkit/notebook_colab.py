@@ -22,8 +22,8 @@ use_rgi = False #@param {type:"boolean"}
 distance_atom_selection1 = "" #@param {type:"string"}
 distance_atom_selection2 = "" #@param {type:"string"}
 target_distance = 25 #@param {type:"raw"}
-#@markdown **conformer** — enter chain IDs such as `B,C`, or `ligands` for all ligand chains. Leave empty to
-#@markdown disable.
+#@markdown **conformer** — enter ligand chain IDs such as `B,C`, or `ligands` for all ligand chains. Leave
+#@markdown empty to disable.
 conformer_chains = "" #@param {type:"string"}
 #@markdown **angle** — enter three atom selections and the target in degrees. Selection 2 is the vertex. Leave
 #@markdown all three empty to disable.

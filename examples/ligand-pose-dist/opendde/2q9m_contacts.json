@@ -1,0 +1,80 @@
+[
+  {
+    "name": "2q9m_contacts",
+    "sequences": [
+      {
+        "proteinChain": {
+          "sequence": "PVSEKQLAEVVANTITPLMKAQSVPGMAVAVIYQGKPHYYTFGKADIAANKPVTPQTLFELGSISKTFTGVLGGDAIARGEISLDDAVTRYWPQLTGKQWQGIRMLDLATYTAGGLPLQVPDEVTDNASLLRFYQNWQPQWKPGTTRLYANASIGLFGALAVKPSGMPYEQAMTTRVLKPLKLDHTWINVPKAEEAHYAWGYRDGKAVRVSPGMLDAQAYGVKTNVQDMANWVMANMAPENVADASLKQGIALAQSRYWRIGSMYQGLGWEMLNWPVEANTVVEGSDSKVALAPLPVAEVNPPAPPVKASWVHKTGSTGGFGSYVAFIPEKQIGIVMLANTSYPNPARVEAAYHILEAL",
+          "count": 1,
+          "id": [
+            "A"
+          ]
+        }
+      },
+      {
+        "ligand": {
+          "ligand": "C/C=C(/C=O)[C@@H]1NC(C(=O)O)=C2[C@@H](OC)CCC[C@@H]21",
+          "count": 1,
+          "conformer_restraints": true,
+          "id": [
+            "B"
+          ]
+        }
+      }
+    ],
+    "restraints_config": {
+      "verbose": true,
+      "gpu": true,
+      "max_iter": 100,
+      "method": "CG",
+      "conformer_restraints_config": {
+        "start_sigma": 1.0,
+        "relax_force_field": {
+          "ligand": "uff"
+        },
+        "vdw": {
+          "weight": 1,
+          "mode": "intermolecular",
+          "scale": 0.775
+        }
+      },
+      "distance_restraints_config": [
+        {
+          "atom_selection1": "chain B and name O3",
+          "atom_selection2": "chain A and resid 118 and name CD2",
+          "move": 1,
+          "flat-bottomed2": {
+            "target_distance2": 4.3
+          }
+        },
+        {
+          "atom_selection1": "chain B and name C11",
+          "atom_selection2": "chain A and resid 292 and name CD1",
+          "move": 1,
+          "flat-bottomed2": {
+            "target_distance2": 4.19
+          }
+        },
+        {
+          "atom_selection1": "chain B and name C12",
+          "atom_selection2": "chain A and resid 292 and name CG",
+          "move": 1,
+          "flat-bottomed2": {
+            "target_distance2": 4.82
+          }
+        },
+        {
+          "atom_selection1": "chain B and name C13",
+          "atom_selection2": "chain A and resid 149 and name CE1",
+          "move": 1,
+          "flat-bottomed2": {
+            "target_distance2": 4.8
+          }
+        }
+      ]
+    },
+    "modelSeeds": [
+      0
+    ]
+  }
+]

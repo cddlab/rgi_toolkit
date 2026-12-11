@@ -11,12 +11,10 @@ tests/test_distance_data.py
 tests/test_featurizer.py
 tests/test_group_geom_data.py
 tests/test_ideal_conformer.py
-tests/test_monlib_cache.py
-tests/test_monlib_dictionary.py
-tests/test_monlib_geom.py
 tests/test_ref_config.py
 tests/test_reference_atom_names.py
-tests/test_rf3_adapter.py
+tests/test_release_scope.py
+tests/test_rosettafold3_adapter.py
 tests/test_selection.py
 tests/test_window_params.py
 tests/test_backend_parity.py
@@ -43,8 +41,6 @@ tests/test_e2e.py::test_schedule_selection_and_re_setup_match_scipy[torch-cg-Tru
 tests/test_e2e.py::test_schedule_selection_and_re_setup_match_scipy[jax-cg-True-sigma]
 tests/test_e2e.py::test_group_geometry_matches_independent_scipy_objective[torch-cg-angle]
 tests/test_e2e.py::test_group_geometry_matches_independent_scipy_objective[torch-cg-dihedral]
-tests/test_e2e.py::test_group_geometry_matches_independent_scipy_objective[torch-cg-improper]
-tests/test_e2e.py::test_group_geometry_matches_independent_scipy_objective[torch-cg-plane]
 tests/test_e2e.py::test_group_geometry_matches_independent_scipy_objective[jax-cg-angle]
 tests/test_e2e.py::test_rmsd_reference_io_and_minimize_match_scipy[torch-cg-pdb]
 tests/test_e2e.py::test_rmsd_reference_io_and_minimize_match_scipy[torch-cg-cif]
@@ -53,8 +49,8 @@ tests/test_e2e.py::test_custom_callable_rosenbrock_through_public_api[torch-cg]
 tests/test_e2e.py::test_custom_callable_rosenbrock_through_public_api[torch-lbfgs]
 tests/test_e2e.py::test_conformer_targets_and_minima_match_scipy[torch-cg-chiral]
 tests/test_e2e.py::test_conformer_targets_and_minima_match_scipy[torch-cg-cistrans]
-tests/test_e2e.py::test_conformer_targets_and_minima_match_scipy[torch-cg-plane]
 tests/test_e2e.py::test_intramolecular_vdw_matches_dense_scipy[torch-cg-default-scale]
 tests/test_e2e.py::test_intramolecular_vdw_matches_dense_scipy[torch-cg-unit-scale]
 tests/test_e2e.py::test_dynamic_vdw_new_contacts_match_dense_scipy[torch-cg-default-scale]
 tests/test_e2e.py::test_dynamic_vdw_new_contacts_match_dense_scipy[jax-cg-default-scale]
+tests/test_cuda_probe.py

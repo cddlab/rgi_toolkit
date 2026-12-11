@@ -169,6 +169,19 @@ class BoltzFeatsAdapter:
         uid0 = uid[0] if uid.dim() > 1 else uid
         return uid0.detach().cpu().numpy()
 
+    def has_ligand_conformer_optin(self) -> bool:
+        feats = self.feats
+        ligand_mols = feats.get("ligand_mols")
+        if isinstance(ligand_mols, (list, tuple)):
+            ligand_mols = ligand_mols[0] if ligand_mols else None
+        flags = feats.get("ref_conformer_restraint")
+        if not ligand_mols or flags is None:
+            return False
+        flags = flags[0] if flags.dim() > 1 else flags
+        asym_id_atom_b0, _ = self._per_atom()
+        opted = asym_id_atom_b0[flags.bool() & self._pad0]
+        return any(int(asym) in ligand_mols for asym in opted.unique().tolist())
+
     def iter_ligand_confs(self) -> Iterator[LigandConf]:
         """Yield one LigandConf per non-polymer (ligand) chain (conformer restr).
 

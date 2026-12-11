@@ -344,15 +344,10 @@ def torsion(points):
     first, second = points[0] - points[1], points[3] - points[2]
     first -= (first @ axis) * axis
     second -= (second @ axis) * axis
-    return np.arctan2(-axis @ np.cross(first, second), first @ second)
+    return np.arctan2(axis @ np.cross(first, second), first @ second)
 
 
-def plane_rms(points):
-    singular = np.linalg.svd(points - points.mean(0), compute_uv=False)
-    return singular[-1] / np.sqrt(len(points))
-
-
-@pytest.mark.parametrize("kind", ("angle", "dihedral", "improper", "plane"))
+@pytest.mark.parametrize("kind", ("angle", "dihedral"))
 def test_group_geometry_matches_independent_scipy_objective(solver, kind, capsys):
     ids = np.array([1, 3, 5, 7])
     coords = np.full((9, 3), 20.0)
@@ -362,22 +357,14 @@ def test_group_geometry_matches_independent_scipy_objective(solver, kind, capsys
         f"atom_selection{i + 1}": f"index {atom}"
         for i, atom in enumerate(ids[:3] if kind == "angle" else ids)
     }
-    free = ids[0] if kind in ("angle", "plane") else ids[3]
-    if kind == "plane":
-        coords[ids] = [[0.5, 0.3, 0.5], [0, 0, 0], [2, 0, 0], [0, 1, 0]]
-        entry = {
-            "atom_selection1": "index 1",
-            "atom_selection2": "index 3 or index 5 or index 7",
-            "move": 1,
+    free = ids[0] if kind == "angle" else ids[3]
+    entry.update(
+        {
+            "move": 1 if kind == "angle" else 4,
+            "unit": "radians",
+            "harmonic": {f"target_{kind}": target},
         }
-    else:
-        entry.update(
-            {
-                "move": 1 if kind == "angle" else 4,
-                "unit": "radians",
-                "harmonic": {f"target_{kind}": target},
-            }
-        )
+    )
     cr = setup(
         Adapter([AtomRecord("A", i + 1, i) for i in range(9)]),
         {f"{kind}_restraints_config": [entry]},
@@ -388,8 +375,6 @@ def test_group_geometry_matches_independent_scipy_objective(solver, kind, capsys
         points = coords.copy()
         points[free] = flat
         points = points[ids]
-        if kind == "plane":
-            return plane_rms(points) ** 2
         measured = angle(points[:3]) if kind == "angle" else torsion(points)
         residual = measured - target
         if kind != "angle":
@@ -531,11 +516,9 @@ def ligand(smiles):
     return mol, np.asarray(mol.GetConformer().GetPositions()).copy()
 
 
-@pytest.mark.parametrize("kind", ("chiral", "cistrans", "plane"))
+@pytest.mark.parametrize("kind", ("chiral", "cistrans"))
 def test_conformer_targets_and_minima_match_scipy(solver, kind, capsys):
-    smiles = {"chiral": "F[C@](Cl)(Br)I", "cistrans": "C/C=C/C", "plane": "c1ccccc1"}[
-        kind
-    ]
+    smiles = {"chiral": "F[C@](Cl)(Br)I", "cistrans": "C/C=C/C"}[kind]
     mol, reference = ligand(smiles)
     n = len(reference)
     ids = 2 * np.arange(n) + 1
@@ -557,17 +540,13 @@ def test_conformer_targets_and_minima_match_scipy(solver, kind, capsys):
         kind: {"weight": 1, "slack": 0.0},
     }
     cr = setup(adapter, {"conformer_restraints_config": config}, solver, max_iter=5000)
-    # Explicit topology of the three fixtures, independent of the spec builder.
+    # Explicit topology of the two fixtures, independent of the spec builder.
     if kind == "chiral":
         bonds = [(1, i) for i in (0, 2, 3, 4)]
         angles = [(i, 1, j) for i, j in itertools.combinations((0, 2, 3, 4), 2)]
         chirals = [(1, *triple) for triple in itertools.combinations((0, 2, 3, 4), 3)]
-    elif kind == "cistrans":
-        bonds, angles = [(0, 1), (1, 2), (2, 3)], [(0, 1, 2), (1, 2, 3)]
-        chirals = []
     else:
-        bonds = [(i, (i + 1) % 6) for i in range(6)]
-        angles = [((i - 1) % 6, i, (i + 1) % 6) for i in range(6)]
+        bonds, angles = [(0, 1), (1, 2), (2, 3)], [(0, 1, 2), (1, 2, 3)]
         chirals = []
     assert len(cr.spec.bond.idx) == len(bonds)
     assert len(cr.spec.angle.idx) == len(angles)
@@ -607,8 +586,6 @@ def test_conformer_targets_and_minima_match_scipy(solver, kind, capsys):
                 np.angle(np.exp(1j * (torsion(points) - torsion(reference))))
                 / np.deg2rad(5)
             ) ** 2
-        elif kind == "plane":
-            total += n * (plane_rms(points) / 0.02) ** 2
         return total
 
     diagnostic(cr, coords, solver, capsys, objective(coords[ids].ravel()))
@@ -624,7 +601,7 @@ def test_conformer_targets_and_minima_match_scipy(solver, kind, capsys):
 
 @pytest.mark.parametrize(
     "scale_config, scale",
-    [({}, 0.75), ({"scale": 1.0}, 1.0)],
+    [({}, 0.775), ({"scale": 1.0}, 1.0)],
     ids=["default-scale", "unit-scale"],
 )
 def test_intramolecular_vdw_matches_dense_scipy(solver, capsys, scale_config, scale):
@@ -672,7 +649,7 @@ def test_intramolecular_vdw_matches_dense_scipy(solver, capsys, scale_config, sc
 
 @pytest.mark.parametrize(
     "scale_config, scale",
-    [({}, 0.75), ({"scale": 1.0}, 1.0)],
+    [({}, 0.775), ({"scale": 1.0}, 1.0)],
     ids=["default-scale", "unit-scale"],
 )
 def test_dynamic_vdw_new_contacts_match_dense_scipy(

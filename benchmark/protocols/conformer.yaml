@@ -21,7 +21,7 @@ restraints:
       weight: 1
     cistrans:
       weight: 1
-    plane:
-      weight: 0
     vdw:
       weight: 1
+      mode: intermolecular
+      scale: 0.775

@@ -196,20 +196,25 @@ Full E2E confirmation is a GPU job and **must go through `sbatch`, never the log
 constraints — protenix must run on sm_89). Don't launch one unprompted; instead tell the
 user which E2E fixture would confirm the hook still fires, and offer to submit it.
 
-The cheapest fixture that proves the hook actually fires is the **fumarate plane run**
-(`sbatch_{af3,chai,of3,esm}_plane.sh` + `input_*_plane.*`). One decisive line:
+The cheapest fixture that proves the hook actually fires is the **fumarate conformer run**
+(`sbatch_{af3,chai,of3,esm}_plane.sh` + `input_*_plane.*`). Those fixtures set the conformer
+`plane` key, which v1.0.0 rejects with the develop-branch error, so remove that sub-block
+(and any `torsion` sub-block) before submitting. One decisive line:
 
 ```
-built spec: n_active=8 bonds=7 angles=8 chirals=0 plane=2 cistrans=1 ...
-[rgi_toolkit] finalize (step N): ... plane=0.00000 ... total=0.00000
+built spec: n_active=8 bonds=7 angles=8 chirals=0 cistrans=1 ...
+[rgi_toolkit] finalize (step N): ... cistrans=0.00000 ... total=0.00000
 ```
 
-`n_active=8` / `plane=2` / `cistrans=1` is the documented fumarate expectation, and it is
-**identical across tools and backends** — verified 2026-07-17 on af3 (jax), chai and
-openfold-3 (torch) after this sync. `n_active=0` is the silent-drop signature: the config
-parses, the run succeeds, and nothing is restrained. Note `finalize plane=0.00000` only
-means "satisfied" when the spec reports `plane>0` — with `plane=0` the same line is a no-op,
-so always read the two together.
+`n_active=8` / `bonds=7` / `angles=8` / `cistrans=1` is the documented fumarate expectation,
+and it is **identical across tools and backends** — these counts were verified 2026-07-17 on af3
+(jax), chai and openfold-3 (torch) with the earlier fixture that still enabled the conformer
+plane term. The plane-free line above is the expected v1.0.0 output and has not been re-run.
+`n_active=0` is the silent-drop signature: the config parses, the run succeeds, and nothing
+is restrained. Note `finalize cistrans=0.00000` only
+means "satisfied" when the spec reports `cistrans>0` — with `cistrans=0` the same line is a
+no-op, so always read the two together. The `examples/distance/<tool>/run.sh` runners are an
+alternative that needs no fixture edit; expect `distances=1`.
 
 If a partition is busy, move the job rather than wait: af3/chai/openfold-3 all run fine on
 any sm_89 partition, and `sbatch -p <sm_89-partition> -o <new>.out <script>` overrides the

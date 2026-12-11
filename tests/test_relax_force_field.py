@@ -1,6 +1,6 @@
 """``conformer_restraints_config.relax_force_field.ligand``: reference relaxation.
 
-The conformer restraint measures its bond/angle/chiral/cistrans/plane targets off a
+The conformer restraint measures its bond/angle/chiral/cistrans targets off a
 force-field-relaxed copy of the tool's cached conformer, not off the cached conformer
 itself. These tests cover the force-field selection: the config surface, the deliberate
 UFF-falls-back / MMFF-raises asymmetry, and the RDKit trap that MMFF typing kekulizes the
@@ -361,9 +361,9 @@ def test_align_stereo_mol_preserves_labels_in_target_order():
 def test_mmff_does_not_mutate_the_caller_mol():
     """MMFF typing KEKULIZES its argument (aromatic flags cleared, bonds -> SINGLE/DOUBLE).
 
-    ``_extract_conformer`` perceives ``cistrans`` from ``BondType.DOUBLE`` and ``plane``
-    from ring info AFTER the relax, so a leaked mutation would silently change which
-    restraints get built. ``ff_relax`` works on a ``Chem.Mol`` copy to prevent it.
+    ``_extract_conformer`` perceives ``cistrans`` from ``BondType.DOUBLE`` AFTER the
+    relax, so a leaked mutation would silently change which restraints get built.
+    ``ff_relax`` works on a ``Chem.Mol`` copy to prevent it.
     """
     mol, crds = _embed("Cn1cnc2n(C)c(=O)n(C)c(=O)c12")  # caffeine
     before = _bond_snapshot(mol)
@@ -494,12 +494,8 @@ def test_relax_error_escapes_combined_setup():
     CombinedRestraints().setup(adapter, 1, config={"conformer_restraints_config": conf})
 
 
-def test_polymer_path_is_never_relaxed():
-    """relax=False is structural: the monomer-library path must not raise or relax.
-
-    Polymer residue conformers are all-single fragments, so if relax_force_field leaked
-    into that call site an mmff config would raise on every protein.
-    """
+def test_structural_relax_switch_ignores_force_field():
+    """relax=False is structural: an mmff choice must neither raise nor relax."""
     lc = _all_single_ligand()
     bonds_a, *_ = _extract_conformer([lc], relax=False, force_field="mmff94")
     bonds_b, *_ = _extract_conformer([lc], relax=False, force_field="uff")

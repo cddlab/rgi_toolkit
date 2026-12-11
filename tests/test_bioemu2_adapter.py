@@ -88,6 +88,13 @@ def test_no_conformer_flags_means_no_opt_in():
     assert not next(ad.iter_ligand_confs()).conformer_restraints
 
 
+@pytest.mark.parametrize(
+    "chains, expected", [(["B", "L"], True), (["L"], True), (["B"], False), ([], False)]
+)
+def test_ligand_optin_check_ignores_polymer_chains(chains, expected):
+    assert adapter(conformer_chains=chains).has_ligand_conformer_optin() is expected
+
+
 def test_invalid_source_mapping_fails_instead_of_restraining_wrong_atoms():
     ad = adapter()
     ad._ligand_mols["L"].GetAtomWithIdx(0).SetProp("atom_name", "missing")

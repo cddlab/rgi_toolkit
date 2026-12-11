@@ -107,7 +107,7 @@ def test_native_advanced_entries_append_and_conformer_settings_survive():
                 "flat-bottomed2": {"target_distance2": 8},
             }
         ],
-        "conformer_restraints_config": {"use_esd": True, "plane": {"weight": 1}},
+        "conformer_restraints_config": {"use_esd": True, "cistrans": {"weight": 2}},
     }
     original = copy.deepcopy(extra)
     config, chains = config_from_fields(

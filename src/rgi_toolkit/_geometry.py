@@ -36,12 +36,12 @@ def chiral_points(ops, center, first, second, third):
 
 
 def dihedral_points(ops, p0, p1, p2, p3):
-    """Signed ordered torsion in radians about the p1-p2 axis."""
+    """Signed torsion in radians about the p1-p2 axis (IUPAC sign convention)."""
     b1, b2, b3 = p1 - p0, p2 - p1, p3 - p2
     n1 = ops.cross(b1, b2)
     n2 = ops.cross(b2, b3)
     b2_normalized = b2 / ops.sqrt(ops.sum(b2 * b2, axis=-1, keepdims=True) + EPS)
-    m1 = ops.cross(n1, b2_normalized)
+    m1 = ops.cross(b2_normalized, n1)
     x = ops.vdot(n1, n2)
     y = ops.vdot(m1, n2)
     x = ops.where((x == 0.0) & (y == 0.0), x + EPS, x)
@@ -86,34 +86,6 @@ def aligned_rmsd(ops, moving, target):
     """Kabsch-superposed RMSD for row-aligned coordinate blocks."""
     difference = superpose(ops, moving, target) - target
     mean_squared = ops.mean_last(ops.vdot(difference, difference))
-    return ops.sqrt(mean_squared + EPS)
-
-
-def plane_normal(ops, centered):
-    """Stop-gradient best-fit-plane normal for centered coordinate blocks."""
-    covariance = ops.stop_gradient(ops.matmul(ops.swapaxes_last2(centered), centered))
-    _values, vectors = ops.eigh(covariance)
-    return ops.stop_gradient(vectors[..., :, 0])
-
-
-def plane_rms(ops, block, mask=None, reference=None, reference_mask=None):
-    """RMS distance of ``block`` from its own or a reference block's best-fit plane."""
-    reference = block if reference is None else reference
-    reference_mask = (
-        mask if reference_mask is None and reference is block else reference_mask
-    )
-    reference_center = centroid(ops, reference, reference_mask)
-    reference_centered = reference - reference_center[..., None, :]
-    if reference_mask is not None:
-        reference_centered = reference_centered * reference_mask[..., None]
-    normal = plane_normal(ops, reference_centered)
-    offset = block - reference_center[..., None, :]
-    deviation = ops.vdot(offset, normal[..., None, :])
-    if mask is None:
-        mean_squared = ops.mean_last(deviation * deviation)
-    else:
-        count = ops.sum(mask, axis=-1)
-        mean_squared = ops.sum(deviation * deviation * mask, axis=-1) / (count + EPS)
     return ops.sqrt(mean_squared + EPS)
 
 

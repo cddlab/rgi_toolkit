@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+import re
 from functools import cache
 from pathlib import Path
 
@@ -12,6 +14,32 @@ from rdkit import Chem
 
 INTER_FIELDS = ("clash_ok", "clash_rel", "clash_min")
 INTRA_FIELDS = ("iclash_ok", "iclash_rel", "iclash_vdw_rel")
+VALID_CONFIG = Path(__file__).with_name("posebusters_valid.yaml")
+
+
+@cache
+def valid_config():
+    return yaml.safe_load(VALID_CONFIG.read_text())
+
+
+def pb_tests(config=None):
+    """PoseBusters result names of every binary test in the PB-valid config."""
+    names = []
+    for module in (config or valid_config())["modules"]:
+        rename = module.get("rename_outputs", {})
+        suffix = module.get("rename_suffix", "")
+        for output in module.get("chosen_binary_test_output", []):
+            name = rename.get(output, output + suffix)
+            names.append(name.lower().replace(" ", "_"))
+    return names
+
+
+def pb_column(name):
+    return "pb_" + re.sub(r"[^0-9a-z]+", "_", name.lower()).strip("_")
+
+
+PB_TEST_FIELDS = tuple(pb_column(name) for name in pb_tests())
+PB_FIELDS = (*PB_TEST_FIELDS, "pb_valid")
 
 
 @cache
@@ -28,7 +56,8 @@ def protein_mol(path):
     structure = gemmi.read_structure(str(path))
     if not len(structure):
         raise ValueError("No structural model for intermolecular clash evaluation")
-    if "B" in structure[0]:
+    # gemmi.Model membership does not test chain names; look the ligand chain up.
+    if structure[0].find_chain("B") is not None:
         structure[0].remove_chain("B")
     structure.remove_hydrogens()
     mol = Chem.MolFromPDBBlock(
@@ -60,6 +89,43 @@ def boolean(value):
     if not isinstance(value, (bool, np.bool_)):
         raise ValueError("PoseBusters returned no pass/fail result")
     return bool(value)
+
+
+@cache
+def valid_buster():
+    from posebusters import PoseBusters
+
+    return PoseBusters(config=copy.deepcopy(valid_config()))
+
+
+def pb_valid(flags):
+    """False if any test fails, True if all pass, blank if any is unavailable."""
+    flags = list(flags)
+    if any(flag is False for flag in flags):
+        return False
+    return True if all(flag is True for flag in flags) else None
+
+
+def posebusters_checks(mol, crystal, path):
+    """Run every PB-valid test on one predicted ligand and its predicted protein."""
+    import pandas as pd
+
+    predicted = Chem.Mol(mol)
+    Chem.AssignStereochemistryFrom3D(predicted, replaceExistingTags=True)
+    table = valid_buster().bust(
+        mol_pred=predicted, mol_true=crystal, mol_cond=protein_mol(path)
+    )
+    if len(table) != 1:
+        raise ValueError("PoseBusters did not return exactly one result")
+    record = table.to_dict(orient="records")[0]
+    result = {}
+    for name in pb_tests():
+        if name not in record:
+            raise ValueError(f"PoseBusters returned no {name} result")
+        value = record[name]
+        result[pb_column(name)] = None if pd.isna(value) else boolean(value)
+    result["pb_valid"] = pb_valid(result.values())
+    return result
 
 
 def intermolecular(mol, path):

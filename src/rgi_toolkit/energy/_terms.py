@@ -105,20 +105,6 @@ TERM_DEFS = (
         kwargs=("both",),
     ),
     TermDef(
-        "plane",
-        "plane",
-        (
-            ("idx", "i"),
-            ("grp_mask", "f"),
-            ("slack", "f"),
-            ("weight", "f"),
-            ("mask", "f"),
-        ),
-        "plane_energy",
-        ("idx", "grp_mask", "slack", "weight"),
-        "conf",
-    ),
-    TermDef(
         "cistrans",
         "cistrans",
         (
@@ -130,22 +116,6 @@ TERM_DEFS = (
             ("period", "i"),
         ),
         "cistrans_energy",
-        ("idx", "phi0", "slack", "weight"),
-        "conf",
-        kwargs=("period",),
-    ),
-    TermDef(
-        "torsion",
-        "torsion",
-        (
-            ("idx", "i"),
-            ("phi0", "f"),
-            ("slack", "f"),
-            ("weight", "f"),
-            ("mask", "f"),
-            ("period", "i"),
-        ),
-        "torsion_energy",
         ("idx", "phi0", "slack", "weight"),
         "conf",
         kwargs=("period",),
@@ -256,48 +226,6 @@ TERM_DEFS = (
         _FOUR_GROUP_ARGS,
         "entry",
     ),
-    TermDef(
-        "group_improper",
-        "group_improper",
-        _FOUR_GROUP_FIELDS,
-        "group_improper_energy",
-        _FOUR_GROUP_ARGS,
-        "entry",
-    ),
-    TermDef(
-        "group_chiral",
-        "group_chiral",
-        _FOUR_GROUP_FIELDS,
-        "group_chiral_energy",
-        _FOUR_GROUP_ARGS,
-        "entry",
-    ),
-    TermDef(
-        "group_plane",
-        "group_plane",
-        (
-            ("idx", "i"),
-            ("grp_mask", "f"),
-            ("free", "f"),
-            ("target1", "f"),
-            ("target2", "f"),
-            ("geom_type", "i"),
-            ("weight", "f"),
-            ("mask", "f"),
-        )
-        + _WINDOW_FIELDS,
-        "group_plane_energy",
-        (
-            "idx",
-            "grp_mask",
-            "free",
-            "target1",
-            "target2",
-            "geom_type",
-            "weight",
-        ),
-        "entry",
-    ),
 )
 
 TERM_BY_KEY = {term.key: term for term in TERM_DEFS}
@@ -378,17 +306,12 @@ BREAKDOWN_KEYS = (
     "bond",
     "angle",
     "chiral",
-    "plane",
     "cistrans",
-    "torsion",
     "vdw",
     "distance",
     "rmsd",
     "group_angle",
     "group_dihedral",
-    "group_plane",
-    "group_improper",
-    "group_chiral",
 )
 CONF_KEYS = frozenset(term.key for term in TERM_DEFS if term.gate == "conf")
 PER_ENTRY_KEYS = frozenset(term.key for term in TERM_DEFS if term.gate != "conf")

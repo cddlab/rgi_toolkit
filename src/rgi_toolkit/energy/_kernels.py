@@ -58,8 +58,8 @@ def chiral_energy(ops, positions, idx, vol0, slack, weight, mask, both=None):
     return ops.sum(weight * delta * delta * mask)
 
 
-def torsion_energy(ops, positions, idx, phi0, slack, weight, mask, period=None):
-    """Shared periodic dihedral penalty for torsion and E/Z restraints."""
+def cistrans_energy(ops, positions, idx, phi0, slack, weight, mask, period=None):
+    """Periodic dihedral penalty for ligand E/Z restraints."""
     phi = G.dihedral_points(
         ops,
         positions[..., idx[:, 0], :],
@@ -71,9 +71,6 @@ def torsion_energy(ops, positions, idx, phi0, slack, weight, mask, period=None):
     deviation = G.wrap(ops, period * (phi - phi0)) / period
     delta = G.symmetric_flat_bottom_delta(ops, deviation, slack)
     return ops.sum(weight * delta * delta * mask)
-
-
-cistrans_energy = torsion_energy
 
 
 def _safe_vdw_diff(ops, diff, first, second):
@@ -200,42 +197,6 @@ def group_dihedral_energy(
     return ops.sum(weight * delta * delta * mask)
 
 
-group_improper_energy = group_dihedral_energy
-
-
-def group_chiral_energy(
-    ops,
-    positions,
-    grp1_idx,
-    grp2_idx,
-    grp3_idx,
-    grp4_idx,
-    grp1_mask,
-    grp2_mask,
-    grp3_mask,
-    grp4_mask,
-    target1,
-    target2,
-    geom_type,
-    move_free,
-    weight,
-    mask,
-):
-    groups = (
-        (grp1_idx, grp1_mask),
-        (grp2_idx, grp2_mask),
-        (grp3_idx, grp3_mask),
-        (grp4_idx, grp4_mask),
-    )
-    points = [
-        _move_centroid(ops, positions, idx, group_mask, move_free[..., index])
-        for index, (idx, group_mask) in enumerate(groups)
-    ]
-    volume = G.chiral_points(ops, *points)
-    delta = G.restraint_delta(ops, volume, target1, target2, geom_type)
-    return ops.sum(weight * delta * delta * mask)
-
-
 def rmsd_energy(
     ops,
     positions,
@@ -272,31 +233,5 @@ def rmsd_energy(
     count = ops.sum(calc_mask, axis=-1)
     mean_squared = ops.sum(residual * residual, axis=(-2, -1)) / (count + EPS)
     value = ops.sqrt(mean_squared + EPS)
-    delta = G.restraint_delta(ops, value, target1, target2, geom_type)
-    return ops.sum(weight * delta * delta * mask)
-
-
-def plane_energy(ops, positions, idx, grp_mask, slack, weight, mask):
-    value = G.plane_rms(ops, positions[..., idx, :], mask=grp_mask)
-    delta = ops.maximum(0.0, value - slack)
-    return ops.sum(weight * delta * delta * mask)
-
-
-def group_plane_energy(
-    ops,
-    positions,
-    idx,
-    grp_mask,
-    free,
-    target1,
-    target2,
-    geom_type,
-    weight,
-    mask,
-):
-    group_position = positions[..., idx, :]
-    fixed = ops.stop_gradient(group_position)
-    group_position = ops.where(free[..., None] > 0, group_position, fixed)
-    value = G.plane_rms(ops, group_position, mask=grp_mask)
     delta = G.restraint_delta(ops, value, target1, target2, geom_type)
     return ops.sum(weight * delta * delta * mask)

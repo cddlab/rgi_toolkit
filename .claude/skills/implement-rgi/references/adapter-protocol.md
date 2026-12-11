@@ -24,6 +24,7 @@ consumes the records they yield.
     per-ligand input flag (e.g. `conformer_restraints: true` on the ligand object). A
     ligand left `False` gets no conformer restraints even when `conformer_restraints_config`
     is present (the featurizer logs a warning if a config is present but no ligand opted in).
+    A `True` ligand without `conformer_restraints_config` receives the `{}` defaults.
 
 ## Methods
 
@@ -33,6 +34,11 @@ consumes the records they yield.
 | `num_atoms()` | conformer / VdW | padded atom count (`int`) |
 | `get_elements()` | dynamic fixed-background VdW | `(num_atoms,)` atomic numbers, padding → 0 |
 | `iter_ligand_confs()` | conformer / VdW | `Iterator[LigandConf]`, one per ligand |
+| `has_ligand_conformer_optin()` | conformer without a config block | `bool`: any ligand that `iter_ligand_confs` would yield is opted in |
+
+`has_ligand_conformer_optin()` must be cheap: test flags the adapter already holds and
+never build RDKit mols. Without it, setup scans `iter_atoms` for a flagged non-polymer
+record whenever the config has no conformer block.
 
 `setup()` calls `iter_atoms` (through `DistanceData.resolve_sites`),
 `iter_ligand_confs`, and `get_elements` as needed. Omitting an optional method
@@ -153,7 +159,7 @@ The eleven adapters are the ground truth:
 - `RGI-toolkit/src/rgi_toolkit/esmfold2/adapter.py` — one token/atom; intra-ligand bonds + orders from `token_bonds` / `ligand_bond_orders` (CCD or SMILES)
 - `RGI-toolkit/src/rgi_toolkit/alphafold3/adapter.py` — framework-free (JAX), fed by the in-tool shim `<af3>/src/alphafold3/model/restraints/adapter.py` (`build_af3_adapter` = CCD/SMILES mol resolution + `fold_input` read)
 - `RGI-toolkit/src/rgi_toolkit/opendde/adapter.py` — OpenDDE AtomArray metadata + pre-expansion token mapping + `ref_pos`; ligand identity from `mol_type`
-- `RGI-toolkit/src/rgi_toolkit/rf3/adapter.py` — AtomArray metadata, final atom-to-token mapping, reference positions, and source ligand chemistry
+- `RGI-toolkit/src/rgi_toolkit/rosettafold3/adapter.py` — AtomArray metadata, final atom-to-token mapping, reference positions, and source ligand chemistry
 - `RGI-toolkit/src/rgi_toolkit/bioemu2/adapter.py` — topology and reference coordinates supplied by the BioEmu2 shim
 - `RGI-toolkit/src/rgi_toolkit/mol1/adapter.py` — shared Protenix chemistry with Mol-1's per-chain atom-to-token mapping
 - `RGI-toolkit/src/rgi_toolkit/intellifold/adapter.py` — shared AF3 layout with CCD/SMILES molecules supplied by `intellifold.rgi.build_restraints`

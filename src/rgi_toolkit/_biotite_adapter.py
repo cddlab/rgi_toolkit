@@ -1,4 +1,4 @@
-"""Shared biotite-``AtomArray`` extraction for Protenix, OpenFold3, OpenDDE, and RF3.
+"""Shared biotite-``AtomArray`` extraction for Protenix, OpenFold3, OpenDDE, and RoseTTAFold3.
 
 These adapters share element extraction and ligand-conformer construction from an
 ``AtomArray`` with per-atom annotations and a ``BondList``. Parameters select the
@@ -32,6 +32,17 @@ def biotite_get_elements(atom_array, n_atom: int) -> np.ndarray:
         for i in range(n):
             elements[i] = _atomic_number(syms[i])
     return elements
+
+
+def biotite_ligand_optin(atom_array, ligand_mask: np.ndarray) -> bool:
+    """True if a ligand atom carries the ``conformer_restraints`` annotation."""
+    if (
+        atom_array is None
+        or "conformer_restraints" not in atom_array.get_annotation_categories()
+    ):
+        return False
+    flags = np.asarray(atom_array.conformer_restraints, dtype=bool)
+    return bool(flags[np.asarray(ligand_mask, dtype=bool)].any())
 
 
 def biotite_ligand_confs(

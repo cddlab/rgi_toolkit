@@ -22,10 +22,19 @@ Try RGI in [Google Colab](#google-colab), or use one of the
 
 ## Features
 
-- Control **distances, angles and dihedrals** between selected atom groups.
-- Restrain **ligand geometry** with bond, angle, chiral, cis/trans and VdW terms.
-- Guide structures toward one or more **PDB/mmCIF references** with superposed RMSD restraints.
-- Define **custom differentiable energies** as expressions over named atom selections.
+RGI-toolkit provides six restraint types:
+
+- **Distance**: the centroid distance between two atom groups.
+- **Angle**: the angle formed by three group centroids.
+- **Dihedral**: the dihedral angle defined by four group centroids.
+- **Reference RMSD**: the superposed RMSD to one or more PDB/mmCIF references.
+- **Ligand conformer**: ligand bond, angle, chiral, cis/trans and VdW terms.
+- **Custom**: differentiable energies written as expressions or Python functions
+  over named atom selections.
+
+Additional features:
+
+- Anchor distance, angle and dihedral groups to external reference structures.
 - Combine restraint types, adjust weights and set activation windows during denoising.
 - Use the same configuration and atom-selection syntax across **PyTorch and JAX** integrations.
 
@@ -65,7 +74,7 @@ The input file contains both the protein sequence and its `restraints_config`.
 The command fetches an MSA from the server and writes results under the selected
 output directory.
 
-The bundled examples cover five categories across eleven predictor integrations:
+The bundled examples cover eight categories across eleven predictor integrations:
 
 | Example | System | Restraint |
 | --- | --- | --- |
@@ -74,10 +83,15 @@ The bundled examples cover five categories across eleven predictor integrations:
 | [RMSD](examples/rmsd/) | QBP | RMSD targets of 2.65 Å to both open and closed references |
 | [Custom energy](examples/custom/dist-diff/) | DgoT | Difference between two domain distances of 0.8 Å |
 | [Ligand dissociation](examples/ligand-dissociation/) | MDM2–p53 | Chain-centroid distance of 30 Å |
+| [Conformer](examples/conformer/) | QBP–L-glutamine | Ligand bond, angle, chirality and VdW restraints |
+| [Ligand pose](examples/ligand-pose-dist/) | PDB 2Q9M | Four ligand atoms against their nearest pocket atoms |
+| [Ligand pocket](examples/ligand-pocket/) | PDB 4MKV | Ligand centroid against the centroid of the pocket Cα atoms |
 
 Each category includes a `run.sh` for Boltz-2, Protenix v2, AlphaFold3, OpenFold-3,
-Chai-1, ESMFold2, OpenDDE, RF3, BioEmu2, Mol-1 and IntelliFold v2. RF3 examples
-are included here, such as [the RF3 distance example](examples/distance/rf3/).
+Chai-1, ESMFold2, OpenDDE, RoseTTAFold3, BioEmu2, Mol-1 and IntelliFold. RoseTTAFold3 examples
+are included here, such as [the RoseTTAFold3 distance example](examples/distance/rosettafold3/).
+The ligand pose example selects individual ligand atoms and omits BioEmu2, which names
+them only while it runs.
 See the [example guide](examples/README.md) for predictor-specific environments,
 MSA inputs, reference structures and run commands.
 
@@ -115,11 +129,11 @@ The backends below refer to the local predictor integrations.
 | **ESMFold2** | esmfold2 | PyTorch | [ESMFold2](docs/esmfold2_restr.md) |
 | **OpenFold-3** | openfold-3 | PyTorch | [OpenFold-3](docs/openfold-3_restr.md) |
 | **Chai-1** | chai-lab | PyTorch | [Chai-1](docs/chai-lab_restr.md) |
-| **OpenDDE v1** | opendde | PyTorch | [OpenDDE](docs/opendde_restr.md) |
-| **RF3** | foundry | PyTorch | [RF3](docs/foundry_restr.md) |
+| **OpenDDE** | opendde | PyTorch | [OpenDDE](docs/opendde_restr.md) |
+| **RoseTTAFold3** | foundry | PyTorch | [RoseTTAFold3](docs/foundry_restr.md) |
 | **BioEmu2** | bioemu2 | PyTorch | [BioEmu2](docs/bioemu2_restr.md) |
 | **Mol-1** | mol1 | PyTorch | [Mol-1](docs/mol1_restr.md) |
-| **IntelliFold v2** | intellifold | JAX | [IntelliFold](docs/intellifold_restr.md) |
+| **IntelliFold** | intellifold | JAX | [IntelliFold](docs/intellifold_restr.md) |
 
 Each guide covers installation, input configuration and the prediction command.
 The [documentation index](docs/README.md) also summarizes where each predictor
@@ -147,7 +161,8 @@ residue ranges, molecule types and boolean expressions.
 
 Use `start_sigma` and `stop_sigma` on each restraint entry, or on the shared
 conformer block, to control its activation window. Conformer restraints also
-require a per-ligand opt-in in the predictor's input. See the
+require a per-ligand opt-in in the predictor's input; the opt-in alone applies the
+default conformer terms. See the
 [configuration reference](docs/config.md) for penalty shapes, weights, reference
 groups and custom expressions.
 

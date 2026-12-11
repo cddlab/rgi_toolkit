@@ -1,3 +1,5 @@
+# Keys are predictor checkouts shared by their model variants. A key named by a
+# variant (for example boltz1) is merged over its checkout entry.
 boltz_restr:
   python: ${BOLTZ_PYTHON}
 protenix_restr:
@@ -13,3 +15,14 @@ openfold-3_restr:
   python: ${OPENFOLD3_PYTHON}
 esm_restr:
   python: ${ESMFOLD2_PYTHON}
+OpenDDE_restr:
+  python: ${OPENDDE_PYTHON}
+foundry_restr:
+  python: ${ROSETTAFOLD3_PYTHON}
+bioemu2_restr:
+  python: ${BIOEMU2_PYTHON}
+Mol-1_restr:
+  python: ${MOL1_PYTHON}
+IntelliFold_restr:
+  python: ${INTELLIFOLD_PYTHON}
+  model_dir: ${INTELLIFOLD_MODEL_DIR}

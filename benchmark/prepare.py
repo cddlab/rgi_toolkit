@@ -16,14 +16,18 @@ from rgi_toolkit.selection import AtomSelector
 from arms import ARMS, GUIDANCE_MODELS, selected_arms, uses_guidance, uses_rgi
 from common import (
     BENCHMARKS,
-    MODELS,
+    add_size_options,
+    ligand_atoms,
     msa_query,
     protocol,
+    size_limits,
     slug,
+    within,
     write_json,
 )
 from inputs import write_input
 from sampling import subsample_msa
+from variants import GUIDANCE, LEGACY_MODELS, MODELS, SETTINGS, model_id
 
 
 def restraint(config, target):
@@ -60,10 +64,40 @@ def stage_msa(source, destination, sequence):
     )
 
 
+def apply_overrides(config, assignments):
+    """Apply KEY=VALUE protocol overrides; dotted keys address nested mappings and null deletes."""
+    for assignment in assignments or []:
+        key, separator, raw = assignment.partition("=")
+        if not separator or not key:
+            raise ValueError(f"Override must be KEY=VALUE: {assignment}")
+        *parents, leaf = key.split(".")
+        node = config
+        for part in parents:
+            child = node.get(part)
+            if child is None:
+                child = node[part] = {}
+            if not isinstance(child, dict):
+                raise ValueError(f"Override path is not a mapping: {key}")
+            node = child
+        value = yaml.safe_load(raw)
+        if value is None:
+            node.pop(leaf, None)
+        else:
+            node[leaf] = value
+    return config
+
+
 def prepare(args):
-    config = protocol(args.benchmark)
+    config = apply_overrides(protocol(args.benchmark), getattr(args, "set", None))
     if args.seeds is None:
         args.seeds = [0] if args.benchmark == "conformer" else list(range(9))
+    models = [model_id(model) for model in args.models]
+    samples = getattr(args, "samples", None)
+    if samples is None:
+        samples = 5 if args.benchmark == "conformer" else 1
+    if samples < 1:
+        raise ValueError("--samples must be positive")
+    limits = size_limits(args)
     arms = selected_arms(
         args.benchmark, getattr(args, "arms", None), args.single_sequence
     )
@@ -81,11 +115,9 @@ def prepare(args):
             or any(v < minimum for v in values)
         ):
             raise ValueError(f"{label} must be unique and at least {minimum}")
-    if all(uses_guidance(arm) for arm in arms) and not (
-        set(args.models) & GUIDANCE_MODELS
-    ):
+    if all(uses_guidance(arm) for arm in arms) and not (set(models) & GUIDANCE_MODELS):
         raise ValueError(
-            "Native guidance is supported by boltz_restr and protenix_restr"
+            "Native guidance is supported by " + ", ".join(sorted(GUIDANCE_MODELS))
         )
     run = Path(args.output)
     if run.exists() and any(run.iterdir()):
@@ -100,7 +132,7 @@ def prepare(args):
         or any(s < 0 for s in args.seeds)
     ):
         raise ValueError("Seeds must be unique non-negative integers")
-    if len(set(args.models)) != len(args.models):
+    if len(set(models)) != len(models):
         raise ValueError("Models must be unique")
     if args.benchmark == "conformer":
         if args.msa or args.single_sequence:
@@ -109,19 +141,26 @@ def prepare(args):
             from fetch import conformer
 
             receptor_root = getattr(args, "receptor_root", None)
+            limit = None if limits else args.limit
             if receptor_root is None:
-                conformer(args.dataset, args.limit)
+                conformer(args.dataset, limit)
             else:
-                conformer(args.dataset, args.limit, receptor_root)
+                conformer(args.dataset, limit, receptor_root)
             args.index = args.dataset / "index.csv"
         index = Path(args.index)
         with index.open() as handle:
             systems = list(csv.DictReader(handle))
-        if args.limit:
-            systems = systems[: args.limit]
         for row in systems:
             row["msa"] = index.parent / row["msa"]
             row["sequence"] = msa_query(row["msa"])
+        systems = [
+            row
+            for row in systems
+            if within(len(row["sequence"]), ligand_atoms(row.get("smiles")), limits)
+        ]
+        if args.limit:
+            systems = systems[: args.limit]
+        for row in systems:
             row["sdf"] = index.parent / row["sdf"]
             slug(row["id"])
             if not row.get("receptor"):
@@ -144,6 +183,8 @@ def prepare(args):
         systems = [
             {"id": config["name"], "sequence": config["sequence"], "msa": args.msa}
         ]
+        if not within(len(config["sequence"]), 0, limits):
+            raise ValueError("The protocol protein does not meet the size limits")
         targets = config["targets"][: args.limit]
     for target in targets:
         restraint(config, target)
@@ -170,7 +211,7 @@ def prepare(args):
     for name in references:
         source = Path(args.references) / name
         shutil.copyfile(source, data / name)
-    jobs = []
+    jobs, job_models, job_sizes = [], [], []
     for row in systems:
         system = slug(row["id"])
         msa = data / f"{system}.a3m"
@@ -200,7 +241,7 @@ def prepare(args):
                     name = f"{system}-d{depth}-m{msa_seed}.a3m"
                     rows = subsample_msa(msa, data / name, depth, msa_seed)
                     sampled.append((name, depth, msa_seed, rows))
-        for model in args.models:
+        for model in models:
             for arm in arms:
                 if uses_guidance(arm) and model not in GUIDANCE_MODELS:
                     continue
@@ -226,6 +267,7 @@ def prepare(args):
                                 "id": name,
                                 "benchmark": args.benchmark,
                                 "model": model,
+                                "checkout": MODELS[model]["checkout"],
                                 "system": system,
                                 "sequence": row["sequence"],
                                 "smiles": row.get("smiles"),
@@ -234,6 +276,10 @@ def prepare(args):
                                 "arm": arm,
                                 "target": target if uses_rgi(arm) else None,
                                 "seed": actual_seed,
+                                "samples": samples,
+                                "guidance": GUIDANCE[model]
+                                if uses_guidance(arm)
+                                else None,
                                 "msa": f"../../data/{msa_name}",
                                 "msa_depth": depth,
                                 "msa_seed": msa_seed,
@@ -247,6 +293,10 @@ def prepare(args):
                             write_input(folder, job)
                             write_json(folder / "job.json", job)
                             jobs.append(f"jobs/{name}/job.json")
+                            job_models.append(model)
+                            job_sizes.append(
+                                [len(row["sequence"]), ligand_atoms(row.get("smiles"))]
+                            )
     (run / "protocol.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
     files = [
         p.relative_to(run).as_posix()
@@ -258,9 +308,25 @@ def prepare(args):
     write_json(
         run / "manifest.json",
         {
-            "version": 1,
+            "version": 2,
             "benchmark": args.benchmark,
+            "samples": samples,
+            "arms": arms,
+            "models": {
+                model: {
+                    **MODELS[model],
+                    "settings": SETTINGS[model],
+                    "guidance": GUIDANCE.get(model)
+                    if any(uses_guidance(arm) for arm in arms)
+                    else None,
+                }
+                for model in models
+            },
             "jobs": jobs,
+            "job_models": job_models,
+            "job_sizes": job_sizes,
+            "selection": limits,
+            "protocol_overrides": list(getattr(args, "set", None) or []),
             "msa_mode": "single-sequence" if args.single_sequence else "provided",
             "files": files,
         },
@@ -271,7 +337,19 @@ def prepare(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("benchmark", choices=BENCHMARKS)
-    parser.add_argument("--models", nargs="+", choices=MODELS, default=["boltz_restr"])
+    parser.add_argument(
+        "--models",
+        nargs="+",
+        choices=[*MODELS, *LEGACY_MODELS],
+        default=["boltz2"],
+        metavar="MODEL",
+        help="Model variants: " + ", ".join(MODELS),
+    )
+    parser.add_argument(
+        "--samples",
+        type=int,
+        help="Diffusion samples per job (default: 5 for conformer, otherwise 1)",
+    )
     parser.add_argument("--seeds", nargs="+", type=int)
     parser.add_argument("--arms", nargs="+", choices=ARMS)
     parser.add_argument(
@@ -291,6 +369,14 @@ def main():
     parser.add_argument("--references", type=Path, default=Path("data/references"))
     parser.add_argument(
         "--limit", type=int, help="First N targets or conformer systems"
+    )
+    add_size_options(parser)
+    parser.add_argument(
+        "--set",
+        action="append",
+        metavar="KEY=VALUE",
+        help="Override a protocol setting, e.g. "
+        "restraints.conformer_restraints_config.start_sigma=null (repeatable)",
     )
     parser.add_argument("--output", required=True, type=Path)
     prepare(parser.parse_args())

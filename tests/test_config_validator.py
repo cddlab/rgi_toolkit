@@ -16,12 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
     "conformer, expected",
     [
         ({}, "bond, angle, chiral, cistrans, vdw"),
-        ({"torsion": {}}, "bond, angle, chiral, cistrans, vdw"),
-        ({"torsion": {"weight": 1}}, "bond, angle, chiral, cistrans, torsion, vdw"),
-        (
-            {"cistrans": {"weight": 0}, "torsion": {"weight": 1}},
-            "bond, angle, chiral, torsion, vdw",
-        ),
+        ({"cistrans": {"weight": 0}}, "bond, angle, chiral, vdw"),
     ],
 )
 def test_validator_resolves_chai_sidecar_before_optin_check(
@@ -103,7 +98,7 @@ def test_invalid_distance_values_fail_at_parse(entry):
         {"distance_restraints_config": [None]},
         {"conformer_restraints_config": False},
         {"conformer_restraints_config": {"bond": 2}},
-        {"conformer_restraints_config": {"plane": {"slack": float("nan")}}},
+        {"conformer_restraints_config": {"cistrans": {"slack": float("nan")}}},
         {"conformer_restraints_config": {"angle": {"slack": -1}}},
         {"conformer_restraints_config": {"chiral": {"weight": float("inf")}}},
         {"max_iter": -1},
@@ -129,51 +124,18 @@ def test_explicit_infinite_windows_and_integral_move_remain_valid():
     assert cfg.max_iter == 0 and cfg.distance_data[0].move_mode == 1
 
 
-@pytest.mark.parametrize("flag", ["hbonds", "coplanar"])
-def test_base_pair_string_false(flag):
-    cfg = RestraintsConfig.from_dict(
-        {
-            "base_pair_restraints_config": [
-                {
-                    "residue1": "resid 1",
-                    "residue2": "resid 2",
-                    flag: "false",
-                }
-            ]
-        }
-    )
-    assert getattr(cfg.base_pair_data[0], flag) is False
-
-
-@pytest.mark.parametrize("field", ["target", "coplanar_slack", "weight"])
-def test_nonfinite_base_pair_values_fail_at_parse(field):
-    with pytest.raises(ValueError, match="finite"):
-        RestraintsConfig.from_dict(
-            {
-                "base_pair_restraints_config": [
-                    {
-                        "residue1": "resid 1",
-                        "residue2": "resid 2",
-                        field: float("nan"),
-                    }
-                ]
-            }
-        )
-
-
 @pytest.mark.parametrize("selection,expected", [("index 3", 0), ("index", 1)])
-@pytest.mark.parametrize("kind", ["improper", "chiral"])
 def test_validator_discovers_and_checks_four_group_geometry(
-    validator, selection, expected, kind
+    validator, selection, expected
 ):
     cfg = {
-        f"{kind}_restraints_config": [
+        "dihedral_restraints_config": [
             {
                 "atom_selection1": "index 0",
                 "atom_selection2": "index 1",
                 "atom_selection3": "index 2",
                 "atom_selection4": selection,
-                "harmonic": {f"target_{kind}": 0},
+                "harmonic": {"target_dihedral": 0},
             }
         ]
     }
@@ -182,23 +144,49 @@ def test_validator_discovers_and_checks_four_group_geometry(
     assert validator["_validate_one"](*found[0]) == expected
 
 
-def test_validator_checks_base_triple_and_empty_windows(validator):
+def test_validator_checks_empty_windows(validator):
     for cfg in [
-        {
-            "base_pair_restraints_config": [
-                {
-                    "residue1": "resid 1",
-                    "residue2": "resid 2",
-                    "residue3": "resid",
-                }
-            ]
-        },
         {"distance_restraints_config": [_distance(start_step=2, stop_step=1)]},
     ]:
         assert validator["_validate_one"]("test", cfg, cfg) == 1
     assert not validator["_has_conformer_optin"](
         {}, {"conformer_restraints": {"A": "false"}}
     )
+
+
+def _boltz_input(optin, *, ligand=True, config=None):
+    entity = {"id": "B", "conformer_restraints": optin}
+    if ligand:
+        entity["smiles"] = "CCO"
+        sequence = {"ligand": entity}
+    else:
+        entity["sequence"] = "GG"
+        sequence = {"protein": entity}
+    data = {"sequences": [sequence]}
+    if config is not None:
+        data["restraints_config"] = config
+    return data
+
+
+@pytest.mark.parametrize(
+    "data, expected",
+    [
+        (_boltz_input(True), "ligand opt-in enables the default conformer"),
+        (_boltz_input(False), "no restraints_config found"),
+        (_boltz_input(True, ligand=False), "no restraints_config found"),
+        (
+            _boltz_input(True, config={"verbose": True}),
+            "(defaults enabled by the ligand opt-in)",
+        ),
+    ],
+)
+def test_validator_reports_ligand_optin_defaults(
+    validator, tmp_path, capsys, data, expected
+):
+    path = tmp_path / "input.json"
+    path.write_text(json.dumps(data))
+    assert validator["main"]([str(path)]) == 0
+    assert expected in capsys.readouterr().out
 
 
 # Bounded fixture discovery excludes generated prediction directories.

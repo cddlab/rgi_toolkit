@@ -111,11 +111,24 @@ def parse_molprobity(text):
     return values
 
 
+def unit_occupancy(structure):
+    """Replace all-zero exporter placeholders; partial occupancies are kept."""
+    atoms = [
+        atom for model in structure for chain in model for res in chain for atom in res
+    ]
+    if not atoms or any(atom.occ != 0 for atom in atoms):
+        return False
+    for atom in atoms:
+        atom.occ = 1.0
+    return True
+
+
 def molprobity(prediction, config):
     with tempfile.TemporaryDirectory(prefix="rgi-molprobity-") as temporary:
         directory = Path(temporary)
         structure = gemmi.read_structure(str(prediction))
         structure.setup_entities()
+        reset = unit_occupancy(structure)
         structure.write_pdb(str(directory / "prediction.pdb"))
         command = [config["molprobity"], "prediction.pdb"]
         if config.get("phenix_env"):
@@ -155,4 +168,4 @@ def molprobity(prediction, config):
             )
         text = output.read_text()
         values = parse_molprobity(text)
-        return values, text, retry
+        return values, text, retry, reset

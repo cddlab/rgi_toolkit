@@ -16,7 +16,7 @@ _TRUE_STRINGS = ("1", "true", "yes", "on")
 
 
 VDW_MODE_DEFAULT = "intermolecular"
-VDW_SCALE_DEFAULT = 0.75
+VDW_SCALE_DEFAULT = 0.775
 # Verlet skin in Angstroms: extra search radius and displacement budget for rebuilds.
 # Zero skin requires rebuilding after any movement.
 VDW_NEIGHBOR_SKIN_DEFAULT = 2.0
@@ -35,17 +35,23 @@ def finite_float(value, label: str) -> float:
     return parsed
 
 
+def removed_feature_error(key: str, context: str = "") -> ValueError:
+    """Error for configuration keys that are outside the v1.0.0 release."""
+    return ValueError(
+        f"`{key}`{context} is not part of RGI-Toolkit v1.0.0; it is available as an "
+        "experimental feature on the develop branch."
+    )
+
+
 def conformer_weight(config: dict | None, key: str) -> float:
-    """Five default-on terms; plane and torsion require a positive weight.
+    """Return one conformer term weight; every term defaults to 1.
 
     None disables the entire conformer layer; an empty mapping enables defaults.
     An explicit null weight disables one term, as does any nonpositive value.
     """
     if config is None:
         return 0.0
-    weight = (config.get(key) or {}).get(
-        "weight", 0.0 if key in ("plane", "torsion") else 1.0
-    )
+    weight = (config.get(key) or {}).get("weight", 1.0)
     return 0.0 if weight is None else float(weight)
 
 

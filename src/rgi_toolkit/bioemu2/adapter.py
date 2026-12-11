@@ -112,6 +112,15 @@ class BioEmu2Adapter:
     def get_reference_space_uid(self) -> np.ndarray:
         return self._spaces.copy()
 
+    def has_ligand_conformer_optin(self) -> bool:
+        opted = [
+            index
+            for index, chain in enumerate(self._chain_ids)
+            if chain in self._conformer_chains
+        ]
+        ligand = self._mask & (self._types == "ligand")
+        return bool(opted) and bool(np.isin(self._chains[ligand], opted).any())
+
     def iter_ligand_confs(self) -> Iterator[LigandConf]:
         from rdkit import Chem
 

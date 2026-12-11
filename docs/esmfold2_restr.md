@@ -43,7 +43,8 @@ schema is identical to the other tools.
 
 Conformer restraints are **per-input opt-in**: set `conformer_restraints=True` on
 each `LigandInput` that needs conformer restraints. Ligands left at the
-default (`False`) remain unrestrained.
+default (`False`) remain unrestrained. With `restraints_config=None`, the flag alone
+applies the default conformer terms.
 
 A ligand = one token/atom, so `token_bonds` carries intra-ligand connectivity and bond ORDERS ride
 on `ChainInfo.ligand_bond_orders` (CCD via `get_ligand_ccd_bonds`, SMILES via Kekulized 3-tuples) —

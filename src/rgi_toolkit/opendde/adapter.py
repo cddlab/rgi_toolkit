@@ -13,7 +13,11 @@ from typing import Iterator
 
 import numpy as np
 
-from rgi_toolkit._biotite_adapter import biotite_get_elements, biotite_ligand_confs
+from rgi_toolkit._biotite_adapter import (
+    biotite_get_elements,
+    biotite_ligand_confs,
+    biotite_ligand_optin,
+)
 from rgi_toolkit._mol_build import align_stereo_mol
 from rgi_toolkit.atom_context import AtomRecord, LigandConf
 
@@ -105,6 +109,15 @@ class OpenDDEAdapter:
     def get_reference_space_uid(self) -> np.ndarray:
         return self._feature_numpy("ref_space_uid", ndim=1).astype(np.int64)
 
+    def _ligand_mask(self) -> np.ndarray:
+        mol_types = np.asarray(self.atom_array.mol_type)
+        return np.char.lower(mol_types.astype(str)) == "ligand"
+
+    def has_ligand_conformer_optin(self) -> bool:
+        if self.atom_array is None:
+            return False
+        return biotite_ligand_optin(self.atom_array, self._ligand_mask())
+
     def iter_ligand_confs(self) -> Iterator[LigandConf]:
         aa = self.atom_array
         if aa is None:
@@ -134,10 +147,9 @@ class OpenDDEAdapter:
                 return mol, coords, None
             return mol, coords, stereo_mol
 
-        mol_types = np.asarray(aa.mol_type)
         yield from biotite_ligand_confs(
             aa,
-            ligand_mask=np.char.lower(mol_types.astype(str)) == "ligand",
+            ligand_mask=self._ligand_mask(),
             chain_attr="label_asym_id",
             coords_all=self.get_reference_positions(),
             conf_rest_default=False,

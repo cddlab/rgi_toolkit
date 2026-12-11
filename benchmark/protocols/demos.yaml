@@ -1,0 +1,64 @@
+kind: demos
+# Single-system demonstrations of the restraint types that the five benchmark
+# protocols do not measure. Ligand atoms are given as 0-based indices into the
+# SMILES graph of the dataset entry, so the same definition applies to every
+# predictor; the per-model atom names are resolved when the jobs are written.
+dataset:
+  repo: wasarou/plinder-cistrans-209
+  revision: main
+pose_reference:
+  url: https://plinderdata.org/2024-06/v2
+restraints:
+  verbose: true
+  gpu: true
+  max_iter: 100
+  method: CG
+  conformer_restraints_config:
+    start_sigma: 1.0
+    relax_force_field:
+      ligand: uff
+    vdw:
+      weight: 1
+      mode: intermolecular
+      scale: 0.775
+demonstrations:
+- name: ligand-pose-dist
+  system: 2q9m__1__1.A__1.B
+  kind: distance
+  summary: Guide a ligand predicted in the pocket with an incorrect pose.
+  # Ligand atoms that the unrestrained AlphaFold3 prediction places more than 2.5 A
+  # from the crystal pose and that have a protein heavy atom within the cutoff.
+  atoms: [10, 15, 16, 17]
+  move: 1
+  # Site given to the predictors that condition on contacts natively: the crystal
+  # contacts of the `contacts` variant, each with the bound its restraints use.
+  conditioning:
+    kind: contacts
+    variant: contacts
+  variants:
+  - name: contacts
+    # Upper bound on the distance to the nearest protein heavy atom in the crystal
+    # structure, which lies within the cutoff: the crystal distance plus the slack.
+    reference: protein
+    term: distances
+    cutoff: 4.5
+    slack: 0.5
+- name: ligand-pocket
+  system: 4mkv__1__1.B__1.L
+  kind: distance
+  summary: Move a ligand predicted outside the pocket onto the crystal position.
+  move: 1
+  # Site given to the predictors that condition on a pocket natively: the residues
+  # lining the crystal ligand, with the bound Boltz-2 applies by default, which is
+  # also the tightest bound a Chai-1 pocket restraint is featurized over.
+  conditioning:
+    kind: pocket
+    cutoff: 5.0
+    max_distance: 6.0
+  variants:
+  - name: pocket
+    # Upper bound on the distance from the ligand centroid to the centroid of the Ca
+    # atoms of the conditioned pocket: the crystal distance plus the slack.
+    reference: pocket
+    term: distances
+    slack: 1.0

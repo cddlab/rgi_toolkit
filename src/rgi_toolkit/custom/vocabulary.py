@@ -9,8 +9,6 @@ GEOMETRY = (
     "distance",
     "angle",
     "dihedral",
-    "improper",
-    "chiral",
     "centroid",
     "rg",
     "norm",
@@ -18,7 +16,6 @@ GEOMETRY = (
     "coords",
     "kabsch",
     "rmsd",
-    "plane",
 )
 
 
@@ -53,22 +50,6 @@ def dihedral(ops, block_a, block_b, block_c, block_d):
     )
 
 
-def improper(ops, block_a, block_b, block_c, block_d):
-    """Signed improper angle using the ordered dihedral convention."""
-    return dihedral(ops, block_a, block_b, block_c, block_d)
-
-
-def chiral(ops, block_a, block_b, block_c, block_d):
-    """Signed scalar triple product about A's centroid, in Angstrom cubed."""
-    return G.chiral_points(
-        ops,
-        centroid(ops, block_a),
-        centroid(ops, block_b),
-        centroid(ops, block_c),
-        centroid(ops, block_d),
-    )
-
-
 def _kabsch_R(ops, moving_centered, target_centered):
     """Optimal proper rotation with the SVD path stop-gradient'd."""
     return G.kabsch_rotation(ops, moving_centered, target_centered)
@@ -82,17 +63,6 @@ def kabsch(ops, block_a, block_b):
 def rmsd(ops, block_a, ref_block):
     """Kabsch-superposed RMSD to a constant, row-aligned reference block."""
     return G.aligned_rmsd(ops, block_a, ref_block)
-
-
-def _plane_normal(ops, block):
-    """Stop-gradient best-fit-plane normal of a coordinate block."""
-    center = centroid(ops, block)
-    return G.plane_normal(ops, block - center[..., None, :])
-
-
-def plane(ops, block, plane_block=None):
-    """RMS deviation from the block's own or another block's best-fit plane."""
-    return G.plane_rms(ops, block, reference=plane_block)
 
 
 def superpose_ref(ops, ref_block, fit_ref, prediction_fit):

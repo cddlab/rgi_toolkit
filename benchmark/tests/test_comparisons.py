@@ -11,6 +11,7 @@ from inputs import write_input
 from models import command
 from prepare import prepare
 from sampling import subsample_msa
+from variants import SETTINGS, model_id
 
 
 def test_default_protein_campaign_has_three_matched_45_sample_arms(tmp_path):
@@ -26,7 +27,7 @@ def test_default_protein_campaign_has_three_matched_45_sample_arms(tmp_path):
         tmp_path,
         seeds=None,
         limit=None,
-        models=["boltz_restr", "openfold-3_restr"],
+        models=["boltz2", "openfold-3"],
         msa=msa,
         single_sequence=False,
     )
@@ -66,7 +67,19 @@ def test_subsampling_preserves_wrapped_query_and_is_reproducible(tmp_path):
     assert first.read_bytes() != second.read_bytes()
 
 
-@pytest.mark.parametrize("model", ["boltz_restr", "protenix_restr"])
+@pytest.mark.parametrize(
+    "model",
+    [
+        "boltz_restr",
+        "boltz2",
+        "boltz1",
+        "protenix_restr",
+        "protenix-v2",
+        "protenix-v1",
+        "opendde",
+        "intellifold",
+    ],
+)
 @pytest.mark.parametrize("arm", ["off", "g-only", "rgi", "rgi+g"])
 def test_guidance_and_rgi_are_independent_controls(tmp_path, model, arm):
     restraints = (
@@ -84,20 +97,31 @@ def test_guidance_and_rgi_are_independent_controls(tmp_path, model, arm):
         "msa": "input.a3m",
     }
     write_input(tmp_path, job)
-    cmd = command(job, {"script": "inference.py"})
+    cmd = command(job, {"script": "inference.py", "model_dir": "weights"})
     guided = arm in {"g-only", "rgi+g"}
-    if model == "boltz_restr":
+    variant = model_id(model)
+    if variant in {"boltz2", "boltz1"}:
         assert ("--use_potentials" in cmd) is guided
         parsed = yaml.safe_load((tmp_path / "input.yaml").read_text())
         opt_in = parsed["sequences"][1]["ligand"]["conformer_restraints"]
-        assert cmd[cmd.index("--model") + 1] == "boltz2"
+        assert cmd[cmd.index("--model") + 1] == variant
+    elif variant == "intellifold":
+        assert ("--steering" in cmd) is guided
+        if guided:
+            assert cmd.index("--steering") > cmd.index("--")
+        parsed = json.loads((tmp_path / "input.json").read_text())
+        opt_in = parsed["sequences"][1]["ligand"]["conformer_restraints"]
     else:
-        assert (
-            cmd[cmd.index("--sample_diffusion.guidance.enable") + 1]
-            == str(guided).lower()
+        flag = (
+            "--use_tfg_guidance"
+            if variant == "opendde"
+            else "--sample_diffusion.guidance.enable"
         )
+        assert cmd[cmd.index(flag) + 1] == str(guided).lower()
         parsed = json.loads((tmp_path / "input.json").read_text())[0]
         opt_in = parsed["sequences"][1]["ligand"]["conformer_restraints"]
+        if variant != "opendde":
+            assert cmd[cmd.index("--model_name") + 1] == SETTINGS[variant]["model_name"]
     assert opt_in is uses_rgi(arm)
     assert ("restraints_config" in parsed) is uses_rgi(arm)
 
