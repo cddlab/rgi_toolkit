@@ -1,8 +1,8 @@
 # rgi_toolkit RGI examples
 
-Examples of distance, angle, RMSD, custom, ligand-dissociation, and single-ligand
-restraints. Inputs are organized as `<type>/<tool>/`, with a `run.sh` for each model.
-Each input includes its restraint settings inline. Each example type
+Examples of distance, angle, RMSD, custom, ligand-dissociation, ligand-conformer, and
+single-ligand restraints. Inputs are organized as `<type>/<tool>/`, with a `run.sh` for
+each model. Each input includes its restraint settings inline. Each example type
 contains one setting per model.
 
 | Directory | System | Representative restraint |
@@ -12,6 +12,7 @@ contains one setting per model.
 | `rmsd/` | QBP | Open/closed reference RMSD targets of 2.65/2.65 Å on 220 common Cα atoms |
 | `custom/dist-diff/` | DgoT, 419 residues | ΔD = D_in − D_out = 0.8 Å |
 | `ligand-dissociation/` | MDM2–p53 | Chain-centroid distance of 30.0 Å |
+| `conformer/` | QBP with L-glutamine | Ligand bond, angle, chirality, and VdW restraints |
 | `ligand-pose-dist/` | PDB 2Q9M | Four ligand–protein atom distances within 0.5 Å above their crystal values |
 | `ligand-pocket/` | PDB 4MKV | Ligand centroid to pocket Cα centroid within 1.0 Å above its crystal value |
 
@@ -103,7 +104,9 @@ To reuse a precomputed MSA, provide it through the predictor's native input:
 | RoseTTAFold3 | Job-level `msa_paths` mapping from chain IDs to A3M paths |
 | BioEmu2 | `get_msa(system, {chain_id: Path(...)})` passed to `EmuSession` |
 
-OpenDDE disables external MSA and template searches in all example types.
+OpenDDE disables template searches in all example types. It also disables external MSA
+searches, except in the ligand examples (`conformer/`, `ligand-pose-dist/`, and
+`ligand-pocket/`).
 
 The ligand-dissociation inputs set a 30.0 Å distance between the centroids of
 `chain A` (MDM2) and `chain B` (p53). Run them like the other examples:
@@ -119,6 +122,30 @@ ESMFold2 requires a full A3M for each chain. MSA paths are resolved from the
 calling directory, and each query must match its chain. Each dissociation
 runner accepts an optional input path and defaults to its `mdm2_p53_30.00`
 configuration.
+
+## Ligand conformer
+
+`conformer/` predicts QBP with L-glutamine, given to every predictor as the SMILES
+`N[C@@H](CCC(N)=O)C(O)=O`, and restrains only the ligand geometry. The settings are those
+of the conformer benchmark protocol, `benchmark/protocols/conformer.yaml`: bond, angle,
+chirality, and cis/trans terms of weight 1 with UFF-relaxed targets, intermolecular VdW
+with `scale: 0.775`, and `start_sigma: 1.0`. No atom selection is used, so the predictors'
+different ligand atom names do not matter. Like the single-ligand demonstrations, the
+runners request an MSA:
+
+```bash
+bash examples/conformer/boltz-2/run.sh
+MSA_A3M=inputs/qbp.a3m bash examples/conformer/esmfold2/run.sh
+```
+
+The setup log should report `bonds=9 angles=11 chirals=1 cistrans=0` for the ligand,
+and VdW for its ten heavy atoms against the protein (`vdw=10lig/1762bg` with Boltz-2).
+Glutamine has no acyclic C=C bond, so `cistrans=0` is expected; the term is kept so the
+same settings apply to other ligands. A prediction without the conformer restraints is the
+control: copy the input and delete `conformer_restraints_config`.
+
+These inputs were written once with the per-model writers of the demonstrations below and
+are maintained by hand; they are not part of `demos.yaml`.
 
 ## Single-ligand demonstrations
 
@@ -166,6 +193,7 @@ systems, and `chain A` / `chain B` for MDM2–p53. `resid` means a per-chain
 [configuration guide](../docs/config.md) describes the schema and selection DSL.
 
 `verbose: true` enables setup diagnostics. Confirm a nonzero restraint count:
-one distance, group-angle, or custom term, or two RMSD terms with
-`conformer=False`. Schema and selection-syntax checks do not establish that a
-selection matches the intended atoms in a different input structure.
+one distance, group-angle, or custom term, two RMSD terms with
+`conformer=False`, or the ligand conformer counts above. Schema and selection-syntax
+checks do not establish that a selection matches the intended atoms in a different input
+structure.

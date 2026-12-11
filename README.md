@@ -74,7 +74,7 @@ The input file contains both the protein sequence and its `restraints_config`.
 The command fetches an MSA from the server and writes results under the selected
 output directory.
 
-The bundled examples cover seven categories across eleven predictor integrations:
+The bundled examples cover eight categories across eleven predictor integrations:
 
 | Example | System | Restraint |
 | --- | --- | --- |
@@ -83,6 +83,7 @@ The bundled examples cover seven categories across eleven predictor integrations
 | [RMSD](examples/rmsd/) | QBP | RMSD targets of 2.65 Å to both open and closed references |
 | [Custom energy](examples/custom/dist-diff/) | DgoT | Difference between two domain distances of 0.8 Å |
 | [Ligand dissociation](examples/ligand-dissociation/) | MDM2–p53 | Chain-centroid distance of 30 Å |
+| [Conformer](examples/conformer/) | QBP–L-glutamine | Ligand bond, angle, chirality and VdW restraints |
 | [Ligand pose](examples/ligand-pose-dist/) | PDB 2Q9M | Four ligand atoms against their nearest pocket atoms |
 | [Ligand pocket](examples/ligand-pocket/) | PDB 4MKV | Ligand centroid against the centroid of the pocket Cα atoms |
 
