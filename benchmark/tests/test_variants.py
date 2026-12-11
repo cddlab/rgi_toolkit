@@ -27,7 +27,7 @@ from run import (
     run,
     runtime_for,
 )
-from variants import GUIDANCE, MODELS, SETTINGS
+from variants import GUIDANCE, MODELS, SETTINGS, model_id
 
 SMILES = "C/C=C/C(=O)O"
 
@@ -239,6 +239,14 @@ def test_raw_layouts_yield_exactly_the_requested_samples(tmp_path, model):
             assert paired is None
     with pytest.raises(ValueError, match="Expected samples"):
         raw_samples(model, raw, 4)
+
+
+def test_runs_prepared_before_the_published_names_resolve():
+    assert [model_id(name) for name in ("rf3", "opendde-v1", "intellifold-v2")] == [
+        "rosettafold3",
+        "opendde",
+        "intellifold",
+    ]
 
 
 def test_all_thirteen_variants_have_settings_and_layouts():

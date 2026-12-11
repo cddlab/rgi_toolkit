@@ -12,7 +12,8 @@ them by their index in the SMILES graph and the names are resolved per model.
 
 Both demonstrations also state their binding site as a site a predictor can be given
 directly; the ``cond`` arms give it to the predictors that read one instead of
-restraining the structure (``conditioning.py``).
+restraining the structure (``conditioning.py``), and those predictors are restrained on
+the same site, so that both arms name the same contacts.
 """
 
 from __future__ import annotations
@@ -158,12 +159,17 @@ def resolve(value, names):
     return {key: resolve(item, names) for key, item in value.items()}
 
 
-def binding_site(demo, receptor, ligand_xyz, offset, record):
+def site_atoms(demo):
+    """Ligand atoms of a contact site, which default to the restrained atoms."""
+    return demo["conditioning"].get("atoms", demo["atoms"])
+
+
+def binding_site(demo, receptor, ligand_xyz, offset):
     """Binding site that the native conditioning of a predictor is given.
 
     A pocket is every receptor residue with a heavy atom within the cutoff of the
-    crystal ligand; a contact site reuses the crystal contacts of the named restraint
-    variant, each with the bound that variant's restraints use.
+    crystal ligand; a contact site names the crystal contact of each of its ligand
+    atoms, with the cutoff and bound of the named restraint variant.
     """
     given = demo["conditioning"]
     if given["kind"] == "pocket":
@@ -174,24 +180,28 @@ def binding_site(demo, receptor, ligand_xyz, offset, record):
                 for ordinal in near_residues(receptor, ligand_xyz, given["cutoff"])
             ],
         }
-    slack = next(v for v in variants(demo) if v["name"] == given["variant"])["slack"]
+    variant = next(v for v in variants(demo) if v["name"] == given["variant"])
+    contacts = nearest_protein_atoms(
+        receptor, ligand_xyz, site_atoms(demo), offset, variant["cutoff"]
+    )
     return {
         "kind": "contacts",
         "contacts": [
             {
                 "atom": contact["atom"],
                 "resid": contact["resid"],
-                "max_distance": round(contact["distance"] + slack, 2),
+                "max_distance": round(contact["distance"] + variant["slack"], 2),
             }
-            for contact in record["contacts"]
+            for contact in contacts
         ],
     }
 
 
-def build(demo, row):
+def build(demo, row, atoms=None):
     """Restraints of every variant of one demonstration, with crystal targets.
 
     Every restraint acts between atoms of the prediction and moves only the ligand.
+    `atoms` replaces the ligand atoms that the demonstration restrains.
     """
     smiles = row["smiles"]
     ligand_xyz = crystal_ligand(row["sdf"], smiles)
@@ -202,7 +212,11 @@ def build(demo, row):
         for variant in variants(demo):
             if variant["reference"] == "protein":
                 contacts = nearest_protein_atoms(
-                    receptor, ligand_xyz, demo["atoms"], offset, variant["cutoff"]
+                    receptor,
+                    ligand_xyz,
+                    atoms or demo["atoms"],
+                    offset,
+                    variant["cutoff"],
                 )
                 record["contacts"] = contacts
                 entries = [
@@ -244,9 +258,7 @@ def build(demo, row):
                 raise ValueError(f"Unknown restraint reference: {variant['reference']}")
             built[variant["name"]] = {"distance_restraints_config": entries}
         if demo.get("conditioning"):
-            record["conditioning"] = binding_site(
-                demo, receptor, ligand_xyz, offset, record
-            )
+            record["conditioning"] = binding_site(demo, receptor, ligand_xyz, offset)
     else:
         raise ValueError(f"Unknown demonstration kind: {kind}")
     return built, record
@@ -339,9 +351,14 @@ def prepare(args):
         ).hexdigest()
         built, values = build(demo, row)
         record[demo["name"]] = {"system": system, **values}
+        # Predictors that read the site natively are restrained on the same site.
+        on_site = built
+        if demo.get("conditioning", {}).get("atoms"):
+            on_site, _ = build(demo, row, site_atoms(demo))
         for model in args.models:
+            restrained = on_site if model_id(model) in conditioning.MODELS else built
             names = model_names(model, row["smiles"])
-            if names is None and any(map(needs_ligand_names, built.values())):
+            if names is None and any(map(needs_ligand_names, restrained.values())):
                 print(f"skip {demo['name']} for {model}: ligand names need the run")
                 continue
             site = record[demo["name"]].get("conditioning")
@@ -370,7 +387,7 @@ def prepare(args):
                 targets = (
                     [(None, None)]
                     if arm == "off" or given is not None
-                    else [("control", None), *sorted(built.items())]
+                    else [("control", None), *sorted(restrained.items())]
                 )
                 for index, (variant, fragment) in enumerate(targets):
                     restraints = (

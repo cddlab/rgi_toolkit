@@ -165,4 +165,36 @@ def test_the_demonstrations_state_a_site_for_both_distance_examples():
     assert demos["ligand-pose-dist"]["conditioning"] == {
         "kind": "contacts",
         "variant": "contacts",
+        "atoms": [14, 1, 10, 16],
     }
+
+
+def test_predictors_that_read_a_site_are_restrained_on_it(monkeypatch):
+    import demos
+
+    monkeypatch.setattr(demos, "crystal_ligand", lambda path, smiles: np.zeros((20, 3)))
+    monkeypatch.setattr(demos, "receptor_structure", lambda path: None)
+    monkeypatch.setattr(demos, "sequence_offset", lambda receptor, sequence: 0)
+    monkeypatch.setattr(
+        demos,
+        "nearest_protein_atoms",
+        lambda receptor, xyz, indices, offset, cutoff: [
+            {"atom": index, "resid": 100 + index, "name": "OG", "distance": 3.0}
+            for index in indices
+        ],
+    )
+    _, (demo,) = demos.demonstrations(["ligand-pose-dist"])
+    row = {"smiles": "C", "sdf": None, "receptor": None, "sequence": "M"}
+
+    def restrained(built):
+        entries = built["contacts"]["distance_restraints_config"]
+        return [entry["atom_selection1"]["ligand"][0] for entry in entries]
+
+    built, record = demos.build(demo, row)
+    on_site, _ = demos.build(demo, row, demos.site_atoms(demo))
+    site = record["conditioning"]["contacts"]
+    assert restrained(built) == [10, 15, 16, 17]
+    assert (
+        restrained(on_site) == [contact["atom"] for contact in site] == [14, 1, 10, 16]
+    )
+    assert {contact["max_distance"] for contact in site} == {3.5}

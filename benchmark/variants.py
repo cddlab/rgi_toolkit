@@ -20,7 +20,8 @@ MODELS = {
     "intellifold": {"checkout": "IntelliFold_restr", "label": "IntelliFold"},
 }
 
-# Identifiers written by manifest version 1, which named models by checkout.
+# Identifiers written by manifest version 1, which named models by checkout, and the
+# identifiers of the runs prepared before the models took their published names.
 LEGACY_MODELS = {
     "boltz_restr": "boltz2",
     "protenix_restr": "protenix-v2",
@@ -28,6 +29,9 @@ LEGACY_MODELS = {
     "chai-lab_restr": "chai-1",
     "openfold-3_restr": "openfold-3",
     "esm_restr": "esmfold2",
+    "opendde-v1": "opendde",
+    "rf3": "rosettafold3",
+    "intellifold-v2": "intellifold",
 }
 
 # Settings recorded in each manifest. Values marked "upstream default" are not

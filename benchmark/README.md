@@ -229,8 +229,10 @@ ligand RMSD to the crystal pose for every prediction.
 
 Both demonstrations -- the ligand-pose (2Q9M) and pocket (4MKV) examples -- also state
 the binding site they restrain as a site a predictor can be given directly, in `conditioning:` of `protocols/demos.yaml`: the receptor residues lining the
-crystal ligand, and, for the ligand-pose example, the crystal contact of each restrained
-ligand atom. Boltz-2 and Chai-1 read such a site natively, so adding their conditioning
+crystal ligand, and, for the ligand-pose example, the crystal contact of each of four
+ligand atoms spread over the ligand (`conditioning.atoms`, chosen by farthest-point
+sampling among the ligand atoms with a crystal contact). Boltz-2 and Chai-1 read such a
+site natively, and their `rgi` arms restrain the same site, so adding their conditioning
 arms compares it with the restraints on one input:
 
 ```bash

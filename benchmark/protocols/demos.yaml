@@ -31,10 +31,14 @@ demonstrations:
   atoms: [10, 15, 16, 17]
   move: 1
   # Site given to the predictors that condition on contacts natively: the crystal
-  # contacts of the `contacts` variant, each with the bound its restraints use.
+  # contacts of these atoms, each with the bound of the `contacts` variant. They are
+  # four ligand atoms with a protein heavy atom within the cutoff, spread over the
+  # ligand by farthest-point sampling (in selection order), and these predictors are
+  # also restrained on them, so that their restraints and conditioning name one site.
   conditioning:
     kind: contacts
     variant: contacts
+    atoms: [14, 1, 10, 16]
   variants:
   - name: contacts
     # Upper bound on the distance to the nearest protein heavy atom in the crystal
