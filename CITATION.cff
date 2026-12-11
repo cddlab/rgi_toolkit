@@ -1,0 +1,41 @@
+cff-version: 1.2.0
+message: "If you use RGI-Toolkit, please cite the article below."
+title: "RGI-Toolkit"
+type: software
+abstract: >-
+  A Python library for restraint-guided inference (RGI): differentiable
+  restraints injected into the denoising loop of diffusion-based biomolecular
+  structure predictors, steering structure generation without retraining.
+authors:
+  - family-names: Hori
+    given-names: Tatsuki
+    affiliation: "Institute of Science Tokyo"
+  - family-names: Moriwaki
+    given-names: Yoshitaka
+    affiliation: "Institute of Science Tokyo; The University of Tokyo"
+  - family-names: Ishitani
+    given-names: Ryuichiro
+    affiliation: "Institute of Science Tokyo; The University of Tokyo"
+repository-code: "https://github.com/cddlab/rgi_toolkit"
+license: MIT
+keywords:
+  - structure prediction
+  - diffusion models
+  - restraint-guided inference
+  - protein-ligand complex
+  - AlphaFold3
+preferred-citation:
+  type: article
+  title: "RGI-Toolkit: Differentiable Restraints for Controllable Biomolecular Structure Prediction"
+  authors:
+    - family-names: Hori
+      given-names: Tatsuki
+    - family-names: Moriwaki
+      given-names: Yoshitaka
+    - family-names: Ishitani
+      given-names: Ryuichiro
+  journal: bioRxiv
+  status: preprint
+  year: 2026
+  doi: "10.64898/2026.10.05.756905"
+  url: "https://www.biorxiv.org/content/10.64898/2026.10.05.756905"
