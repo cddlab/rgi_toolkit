@@ -48,7 +48,10 @@ def residue_contacts(site):
     merged = {}
     for contact in site["contacts"]:
         resid = contact["resid"]
-        if resid not in merged or contact["max_distance"] > merged[resid]["max_distance"]:
+        if (
+            resid not in merged
+            or contact["max_distance"] > merged[resid]["max_distance"]
+        ):
             merged[resid] = {"resid": resid, "max_distance": contact["max_distance"]}
     return list(merged.values())
 

@@ -57,7 +57,9 @@ def variants(demo):
 
 def variant_term(demo, name):
     """Inventory field that `built spec` reports for one variant."""
-    return next(variant["term"] for variant in variants(demo) if variant["name"] == name)
+    return next(
+        variant["term"] for variant in variants(demo) if variant["name"] == name
+    )
 
 
 def ligand_graph(smiles):

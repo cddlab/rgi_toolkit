@@ -132,7 +132,10 @@ def test_chai_reads_each_contacted_residue_once():
         "contacts_within_bound": 2,
         "contacts_total": 2,
     }
-    assert conditioning.satisfied(site, "boltz2", ligand, atoms, xyz)["contacts_total"] == 3
+    assert (
+        conditioning.satisfied(site, "boltz2", ligand, atoms, xyz)["contacts_total"]
+        == 3
+    )
 
 
 def test_conditioned_inputs_carry_the_site_and_no_restraints(tmp_path):

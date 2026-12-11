@@ -333,6 +333,11 @@ def test_rmsd_correspondence_allows_the_qbp_point_substitution():
 
 def test_protein_mol_drops_the_predicted_ligand_chain(tmp_path):
     path = tmp_path / "complex.cif"
-    write_cif(path, [("CA", "C", "A", 1, "ALA", (0, 0, 0)), ("C1", "C", "B", 1, "LIG", (5, 0, 0))])
+    write_cif(
+        path,
+        [("CA", "C", "A", 1, "ALA", (0, 0, 0)), ("C1", "C", "B", 1, "LIG", (5, 0, 0))],
+    )
     mol = protein_mol(path)
-    assert [atom.GetPDBResidueInfo().GetResidueName().strip() for atom in mol.GetAtoms()] == ["ALA"]
+    assert [
+        atom.GetPDBResidueInfo().GetResidueName().strip() for atom in mol.GetAtoms()
+    ] == ["ALA"]

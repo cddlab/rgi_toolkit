@@ -568,9 +568,21 @@ def test_incomplete_selection_and_submit_dry_run(tmp_path, capsys):
     ][0]
     write_json((args.output / done).with_name("complete.json"), {})
     runtime = tmp_path / "missing.yaml"
-    run(run_args(args.output, runtime, model=["rosettafold3"], count=True, incomplete=True))
+    run(
+        run_args(
+            args.output, runtime, model=["rosettafold3"], count=True, incomplete=True
+        )
+    )
     assert capsys.readouterr().out.split() == ["1"]
-    run(run_args(args.output, runtime, model=["rosettafold3"], array_chunks=1, incomplete=True))
+    run(
+        run_args(
+            args.output,
+            runtime,
+            model=["rosettafold3"],
+            array_chunks=1,
+            incomplete=True,
+        )
+    )
     assert capsys.readouterr().out.splitlines() == ["1\t0"]
     if shutil.which("uv") is None:
         pytest.skip("uv is required for the submission helper")
